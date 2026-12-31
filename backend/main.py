@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
-app = FastAPI(title="Structura AI Analysis API", version="0.7.0")
+app = FastAPI(title="Structura AI Analysis API", version="0.8.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 class Node(BaseModel):
@@ -104,6 +104,161 @@ class SectionRequest(BaseModel):
     web_thickness_mm: float | None = Field(default=None, gt=0)
     density_kg_m3: float = Field(default=7850, gt=0)
 
+
+
+class SteelMemberCheckRequest(BaseModel):
+    action: Literal["tension", "compression"]
+    section_designation: str = Field(min_length=1, max_length=40)
+    E_MPa: float = Field(default=200000.0, gt=0)
+    Fy_MPa: float = Field(gt=0)
+    Fu_MPa: float | None = Field(default=None, gt=0)
+    required_axial_kN: float = Field(gt=0)
+    effective_net_area_mm2: float | None = Field(default=None, gt=0)
+    Kx: float = Field(default=1.0, gt=0, le=10)
+    Ky: float = Field(default=1.0, gt=0, le=10)
+    Lx_mm: float | None = Field(default=None, gt=0)
+    Ly_mm: float | None = Field(default=None, gt=0)
+    nonslender_elements_confirmed: bool = False
+
+    @model_validator(mode="after")
+    def validate_check_inputs(self):
+        if self.action == "tension":
+            if self.Fu_MPa is not None and self.Fu_MPa < self.Fy_MPa:
+                raise ValueError("Fu_MPa must be greater than or equal to Fy_MPa")
+            if self.effective_net_area_mm2 is not None and self.Fu_MPa is None:
+                raise ValueError("Fu_MPa is required when effective net area is provided")
+        if self.action == "compression":
+            if self.Lx_mm is None or self.Ly_mm is None:
+                raise ValueError("Both effective unbraced lengths Lx_mm and Ly_mm are required")
+            if not self.nonslender_elements_confirmed:
+                raise ValueError("Confirm that all compression elements are nonslender per AISC 360-22 Table B4.1a")
+        return self
+
+
+def _read_section_catalog() -> list[dict]:
+    catalog_path = Path(__file__).with_name("section_catalog.json")
+    try:
+        return json.loads(catalog_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(500, "Section catalog data could not be loaded") from exc
+
+
+def _aisc_e3_fcr(E_MPa: float, Fy_MPa: float, effective_slenderness: float) -> tuple[float, float]:
+    """AISC 360-22 E3 flexural buckling stress; returns (Fe, Fcr), MPa."""
+    if effective_slenderness <= 0:
+        raise ValueError("Effective slenderness must be positive")
+    Fe = (np.pi ** 2) * E_MPa / (effective_slenderness ** 2)
+    if Fy_MPa / Fe <= 2.25:
+        Fcr = (0.658 ** (Fy_MPa / Fe)) * Fy_MPa
+    else:
+        Fcr = 0.877 * Fe
+    return float(Fe), float(Fcr)
+
+
+def check_steel_member(req: SteelMemberCheckRequest):
+    """Limited AISC 360-22 LRFD axial check for selected catalog I/HE shapes."""
+    matches = [item for item in _read_section_catalog() if item["designation"] == req.section_designation]
+    if not matches:
+        raise HTTPException(404, f"Section '{req.section_designation}' is not in the section catalog")
+    section = matches[0]
+    if not section.get("analysis_ready", False):
+        raise HTTPException(422, "This section family is not yet supported by the current analysis/design model")
+
+    Ag = float(section["area_mm2"])
+    common = {
+        "standard": "ANSI/AISC 360-22",
+        "design_method": "LRFD",
+        "section": section["designation"],
+        "Ag_mm2": Ag,
+        "material": {"E_MPa": req.E_MPa, "Fy_MPa": req.Fy_MPa, "Fu_MPa": req.Fu_MPa},
+        "resistance_factors": {"tension_yielding": 0.90, "tension_rupture": 0.75, "compression": 0.90},
+        "source_url": "https://www.aisc.org/aisc/publications/steel-standards/",
+    }
+
+    if req.action == "tension":
+        yield_nominal_kN = req.Fy_MPa * Ag / 1000.0
+        yield_design_kN = 0.90 * yield_nominal_kN
+        checks = [{
+            "limit_state": "Tensile yielding of gross section (AISC D2-1)",
+            "nominal_strength_kN": yield_nominal_kN,
+            "available_strength_kN": yield_design_kN,
+            "utilization": req.required_axial_kN / yield_design_kN,
+            "status": "PASS" if req.required_axial_kN <= yield_design_kN else "FAIL",
+        }]
+        warnings = [
+            "Net-section rupture can only be checked when the effective net area Ae is provided.",
+            "Connection block shear, gusset/connection design, fatigue and tension-flexure interaction are not included.",
+        ]
+        governing_strength = yield_design_kN
+        if req.effective_net_area_mm2 is not None:
+            if req.effective_net_area_mm2 > Ag:
+                raise HTTPException(422, "Effective net area Ae cannot exceed gross area Ag")
+            rupture_nominal_kN = req.Fu_MPa * req.effective_net_area_mm2 / 1000.0
+            rupture_design_kN = 0.75 * rupture_nominal_kN
+            checks.append({
+                "limit_state": "Tensile rupture of effective net section (AISC D2-2)",
+                "nominal_strength_kN": rupture_nominal_kN,
+                "available_strength_kN": rupture_design_kN,
+                "utilization": req.required_axial_kN / rupture_design_kN,
+                "status": "PASS" if req.required_axial_kN <= rupture_design_kN else "FAIL",
+            })
+            governing_strength = min(yield_design_kN, rupture_design_kN)
+            warnings.remove("Net-section rupture can only be checked when the effective net area Ae is provided.")
+        controlling = min(checks, key=lambda item: item["available_strength_kN"])
+        utilization = req.required_axial_kN / governing_strength
+        overall_status = "LIMIT_STATES_PASS_REVIEW_REQUIRED" if all(x["status"] == "PASS" for x in checks) else "FAIL"
+        return {
+            **common,
+            "action": "tension",
+            "required_axial_kN": req.required_axial_kN,
+            "checks": checks,
+            "governing_limit_state": controlling["limit_state"],
+            "governing_available_strength_kN": governing_strength,
+            "governing_utilization": utilization,
+            "implemented_limit_state_status": "PASS" if overall_status != "FAIL" else "FAIL",
+            "overall_design_status": overall_status,
+            "warnings": warnings,
+            "not_evaluated": ["connection strength and block shear", "fatigue", "combined axial force and flexure", "stability effects and load combinations"],
+        }
+
+    rx = float(np.sqrt(float(section["Ix_mm4"]) / Ag))
+    ry = float(np.sqrt(float(section["Iy_mm4"]) / Ag))
+    lambda_x = req.Kx * req.Lx_mm / rx
+    lambda_y = req.Ky * req.Ly_mm / ry
+    Fe_x, Fcr_x = _aisc_e3_fcr(req.E_MPa, req.Fy_MPa, lambda_x)
+    Fe_y, Fcr_y = _aisc_e3_fcr(req.E_MPa, req.Fy_MPa, lambda_y)
+    phiPn_x = 0.90 * Fcr_x * Ag / 1000.0
+    phiPn_y = 0.90 * Fcr_y * Ag / 1000.0
+    axis_checks = [
+        {"axis": "x", "r_mm": rx, "K": req.Kx, "L_mm": req.Lx_mm, "KL_over_r": lambda_x, "Fe_MPa": Fe_x, "Fcr_MPa": Fcr_x, "available_strength_kN": phiPn_x},
+        {"axis": "y", "r_mm": ry, "K": req.Ky, "L_mm": req.Ly_mm, "KL_over_r": lambda_y, "Fe_MPa": Fe_y, "Fcr_MPa": Fcr_y, "available_strength_kN": phiPn_y},
+    ]
+    controlling_axis = min(axis_checks, key=lambda item: item["available_strength_kN"])
+    utilization = req.required_axial_kN / controlling_axis["available_strength_kN"]
+    status = "PASS" if utilization <= 1.0 else "FAIL"
+    warnings = [
+        "This calculation covers flexural buckling under AISC 360-22 Section E3 only.",
+        "Torsional and flexural-torsional buckling under Section E4 is not evaluated; it may govern.",
+        "The user must verify nonslender-element limits per AISC 360-22 Table B4.1a and applicability of E3.",
+        "Effective lengths and K factors must come from an appropriate stability analysis/design method; K=1.0 is not an automatic assumption.",
+        "Second-order effects, frame stability, residual stresses beyond the AISC E3 curve, connection restraint and combined axial-flexural interaction are not evaluated.",
+    ]
+    if max(lambda_x, lambda_y) > 200:
+        warnings.append("At least one KL/r exceeds the AISC E2 user-note preferred value of 200; review member slenderness and analysis assumptions.")
+    return {
+        **common,
+        "action": "compression",
+        "required_axial_kN": req.required_axial_kN,
+        "axis_checks": axis_checks,
+        "governing_axis": controlling_axis["axis"],
+        "governing_available_strength_kN": controlling_axis["available_strength_kN"],
+        "governing_utilization": utilization,
+        "implemented_limit_state_status": status,
+        "overall_design_status": "INCOMPLETE_REVIEW_REQUIRED",
+        "warnings": warnings,
+        "not_evaluated": ["torsional and flexural-torsional buckling (AISC E4)", "local buckling of slender elements (AISC E7)", "combined axial force and flexure (AISC H1)", "frame stability and second-order effects (AISC Chapter C)", "connection design and load combinations"],
+    }
+
 def frame_element(E: float, A: float, I: float, L: float) -> np.ndarray:
     EA_L = E * A / L
     EI = E * I
@@ -164,6 +319,11 @@ def get_section_catalog(search: str | None = None, family: str | None = None, an
     }
 
 
+@app.post("/api/design/steel/axial-check")
+def api_check_steel_member(req: SteelMemberCheckRequest):
+    return check_steel_member(req)
+
+
 @app.post("/api/sections/compute")
 def compute_section(req: SectionRequest):
     """Compute geometric properties for idealized prismatic sections; dimensions in mm."""
@@ -207,7 +367,7 @@ def compute_section(req: SectionRequest):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.7.0"}
+    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.8.0"}
 
 @app.post("/api/solve")
 def solve(req: SolveRequest):
