@@ -29,6 +29,12 @@ def test_cantilever_tip_load_matches_euler_bernoulli_solution():
     support = next(item for item in result["reactions"] if item["node"] == 1)
     assert math.isclose(support["ry"], -tip_load, rel_tol=1e-9)
     assert math.isclose(abs(support["mz"]), abs(tip_load) * length, rel_tol=1e-9)
+    diagram = next(item for item in result["member_forces"] if item["member"] == 1)["force_diagram"]
+    assert len(diagram) == 21
+    assert math.isclose(abs(diagram[0]["V"]), abs(tip_load), rel_tol=1e-9)
+    assert math.isclose(abs(diagram[0]["M"]), abs(tip_load) * length, rel_tol=1e-9)
+    assert math.isclose(diagram[-1]["V"], 0.0, abs_tol=1e-8)
+    assert math.isclose(diagram[-1]["M"], 0.0, abs_tol=1e-8)
 
 
 def test_cantilever_uniform_member_load_matches_closed_form_solution():
