@@ -62,7 +62,7 @@ def test_cantilever_uniform_member_load_matches_closed_form_solution():
     assert len(diagram) == 21
     assert math.isclose(abs(diagram[0]["V"]), abs(qy) * length, rel_tol=1e-9)
     assert math.isclose(abs(diagram[0]["M"]), abs(qy) * length**2 / 2, rel_tol=1e-9)
-    assert math.isclose(diagram[-1]["V"], tip_load, rel_tol=1e-9)
+    assert math.isclose(diagram[-1]["V"], 0.0, abs_tol=1e-8)
     assert math.isclose(diagram[-1]["M"], 0.0, abs_tol=1e-8)
 
 
@@ -119,6 +119,9 @@ def test_rectangular_section_properties_are_consistent():
     assert math.isclose(result["Iy_mm4"], 200.0 * 100.0**3 / 12.0)
     assert result["mass_kg_m"] > 0
     assert result["self_weight_kN_m"] > 0
+    assert math.isclose(result["Zx_mm3"], result["Ix_mm4"] / 100.0)
+    assert math.isclose(result["Zy_mm3"], result["Iy_mm4"] / 50.0)
+    assert math.isclose(result["rx_mm"] ** 2, result["Ix_mm4"] / result["area_mm2"])
 
 
 def test_i_section_properties_and_invalid_geometry():
@@ -131,6 +134,9 @@ def test_i_section_properties_and_invalid_geometry():
     expected_area = 2 * 150 * 12 + (300 - 24) * 8
     assert math.isclose(result["area_mm2"], expected_area)
     assert result["Ix_mm4"] > result["Iy_mm4"] > 0
+    assert math.isclose(result["Zx_mm3"], result["Ix_mm4"] / 150.0)
+    assert math.isclose(result["Zy_mm3"], result["Iy_mm4"] / 75.0)
+    assert result["rx_mm"] > result["ry_mm"] > 0
     with pytest.raises(HTTPException):
         compute_section(SectionRequest(
             shape="i_section", height_mm=20.0, flange_width_mm=100.0,
