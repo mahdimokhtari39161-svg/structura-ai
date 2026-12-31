@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import SectionDesigner from './SectionDesigner';
 import MaterialsLibrary from './MaterialsLibrary';
 import MemberAssignments, { type AssignmentGroup } from './MemberAssignments';
+import SteelMemberCheck from './SteelMemberCheck';
 
 type Node2D = { id: number; x: number; y: number };
 type Member = { id: number; i: number; j: number; kind: 'column' | 'beam' };
@@ -207,6 +208,7 @@ export default function App() {
         </section>
         <MaterialsLibrary onMaterialsChange={setMaterials} />
         <MemberAssignments materials={materials} beam={beamAssignment} column={columnAssignment} onBeamChange={setBeamAssignment} onColumnChange={setColumnAssignment} />
+        <SteelMemberCheck materials={materials} />
         <SectionDesigner />
         <footer>STRUCTURA AI · ENGINEERING PREVIEW <span>DESIGNED FOR VERIFIED ENGINEERING WORKFLOWS</span></footer>
       </main>
