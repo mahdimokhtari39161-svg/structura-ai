@@ -19,7 +19,7 @@ const fieldStyle: React.CSSProperties = {
 };
 const labelStyle: React.CSSProperties = { display: 'block', color: '#b9c8d9', fontSize: 13, marginBottom: 12 };
 
-export default function MaterialsLibrary() {
+export default function MaterialsLibrary({ onMaterialsChange }: { onMaterialsChange?: (items: Material[]) => void }) {
   const [kind, setKind] = useState<MaterialKind>('steel');
   const [name, setName] = useState('فولاد سفارشی');
   const [E, setE] = useState(200000);
@@ -54,7 +54,7 @@ export default function MaterialsLibrary() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'ورودی مصالح معتبر نیست.');
-      setItems(current => [...current.filter(item => item.name !== material.name), data.material]);
+      setItems(current => { const next = [...current.filter(item => item.name !== material.name), data.material]; onMaterialsChange?.(next); return next; });
       setMessage('مصالح با موفقیت اعتبارسنجی و به فهرست جاری اضافه شد.');
     } catch (error: any) {
       setMessage('ثبت مصالح انجام نشد: ' + error.message + ' — اتصال Backend را بررسی کنید.');
@@ -98,11 +98,11 @@ export default function MaterialsLibrary() {
               E = {item.E_MPa.toLocaleString()} MPa · ρ = {item.density_kg_m3.toLocaleString()} kg/m³<br />
               {item.kind === 'steel' ? `Fy = ${item.fy_MPa} MPa · Fu = ${item.fu_MPa} MPa` : `fc = ${item.fc_MPa} MPa`}
             </div>
-            {index >= presets.length && <button className="secondary-btn" style={{ marginTop: 8 }} onClick={() => setItems(current => current.filter(entry => entry.name !== item.name))}>حذف از فهرست جاری</button>}
+            {index >= presets.length && <button className="secondary-btn" style={{ marginTop: 8 }} onClick={() => setItems(current => { const next = current.filter(entry => entry.name !== item.name); onMaterialsChange?.(next); return next; })}>حذف از فهرست جاری</button>}
           </div>)}
         </div>
         <p style={{ color: '#f0c77a', fontSize: 12, lineHeight: 1.8, marginTop: 14 }}>
-          فهرست فعلاً در حافظه همین نشست مرورگر نگهداری می‌شود و به مدل تحلیل متصل نشده است. ذخیره دائمی پروژه و انتساب مصالح به اعضا در گام بعدی اضافه خواهد شد.
+          فهرست مصالح در حافظه همین نشست مرورگر نگهداری می‌شود؛ برای استفاده در تحلیل، از بخش تخصیص مصالح و مقاطع به گروه اعضا استفاده کنید.
         </p>
       </div>
     </div>
