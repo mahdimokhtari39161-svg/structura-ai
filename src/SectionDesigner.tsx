@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 type Shape = 'rectangle' | 'i_section';
-type Result = { area_mm2:number; Ix_mm4:number; Iy_mm4:number; mass_kg_m:number; self_weight_kN_m:number };
+type Result = { area_mm2:number; Ix_mm4:number; Iy_mm4:number; Zx_mm3:number; Zy_mm3:number; rx_mm:number; ry_mm:number; mass_kg_m:number; self_weight_kN_m:number };
 
 export default function SectionDesigner() {
   const [shape,setShape]=useState<Shape>('i_section');
@@ -44,10 +44,13 @@ export default function SectionDesigner() {
           <div className="section-result"><small>مساحت A</small><b>{result.area_mm2.toFixed(2)} mm²</b></div>
           <div className="section-result"><small>ممان اینرسی Ix</small><b>{result.Ix_mm4.toExponential(4)} mm⁴</b></div>
           <div className="section-result"><small>ممان اینرسی Iy</small><b>{result.Iy_mm4.toExponential(4)} mm⁴</b></div>
+          <div className="section-result"><small>مدول مقطع Zx</small><b>{result.Zx_mm3.toExponential(4)} mm³</b></div>
+          <div className="section-result"><small>مدول مقطع Zy</small><b>{result.Zy_mm3.toExponential(4)} mm³</b></div>
+          <div className="section-result"><small>شعاع ژیراسیون rx / ry</small><b>{result.rx_mm.toFixed(2)} / {result.ry_mm.toFixed(2)} mm</b></div>
           <div className="section-result"><small>جرم واحد طول</small><b>{result.mass_kg_m.toFixed(3)} kg/m</b></div>
           <div className="section-result"><small>وزن خودی تقریبی</small><b>{result.self_weight_kN_m.toFixed(4)} kN/m</b></div>
         </div>:<div className="empty-results">ابعاد مقطع را وارد کنید و محاسبه را اجرا کنید.</div>}
-        <p className="section-warning">این ابزار مقطع هندسی ایده‌آل با گوشه‌های تیز را محاسبه می‌کند. شعاع گوشه‌ها، سوراخ‌ها، تلرانس ساخت، طبقه‌بندی فشردگی و کنترل مقاومت آیین‌نامه‌ای لحاظ نشده‌اند. مقادیر را با جدول سازنده یا استاندارد مقاطع تطبیق دهید.</p>
+        <p className="section-warning">این ابزار مقطع هندسی ایده‌آل با گوشه‌های تیز را محاسبه می‌کند. Zx و Zy مدول الاستیک حول محورهای اصلی و rx و ry شعاع ژیراسیون هندسی‌اند. شعاع گوشه‌ها، سوراخ‌ها، تلرانس ساخت، مدول پلاستیک، طبقه‌بندی فشردگی و کنترل مقاومت آیین‌نامه‌ای لحاظ نشده‌اند. مقادیر را با جدول سازنده یا استاندارد مقاطع تطبیق دهید.</p>
       </div>
     </div>
   </section>;
