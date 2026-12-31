@@ -3,9 +3,9 @@ from typing import Literal
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-app = FastAPI(title="Structura AI Analysis API", version="0.4.0")
+app = FastAPI(title="Structura AI Analysis API", version="0.5.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 class Node(BaseModel):
@@ -55,6 +55,34 @@ class SolveRequest(BaseModel):
     model: ModelData
     properties: Properties
 
+class Material(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    kind: Literal["steel", "concrete"]
+    E_MPa: float = Field(gt=0, description="Elastic modulus in MPa")
+    density_kg_m3: float = Field(gt=0, le=30000)
+    poisson: float = Field(gt=0, lt=0.5)
+    fy_MPa: float | None = Field(default=None, gt=0)
+    fu_MPa: float | None = Field(default=None, gt=0)
+    fc_MPa: float | None = Field(default=None, gt=0)
+    alpha_per_C: float | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def validate_material_properties(self):
+        if self.kind == "steel":
+            if self.fy_MPa is None or self.fu_MPa is None:
+                raise ValueError("Steel requires both fy_MPa and fu_MPa")
+            if self.fu_MPa < self.fy_MPa:
+                raise ValueError("Steel fu_MPa must be greater than or equal to fy_MPa")
+            if self.fc_MPa is not None:
+                raise ValueError("fc_MPa is only applicable to concrete")
+        if self.kind == "concrete":
+            if self.fc_MPa is None:
+                raise ValueError("Concrete requires fc_MPa")
+            if self.fy_MPa is not None or self.fu_MPa is not None:
+                raise ValueError("fy_MPa and fu_MPa are not used for concrete in this model")
+        return self
+
+
 class SectionRequest(BaseModel):
     shape: Literal["rectangle", "i_section"]
     width_mm: float | None = Field(default=None, gt=0)
@@ -89,6 +117,16 @@ def uniform_local_load(qx: float, qy: float, length: float) -> np.ndarray:
         qx*length/2, qy*length/2, qy*length**2/12,
         qx*length/2, qy*length/2, -qy*length**2/12
     ], dtype=float)
+
+@app.post("/api/materials/validate")
+def validate_material(material: Material):
+    """Validate and normalize user-defined material properties; values are not persisted."""
+    return {
+        "valid": True,
+        "material": material.model_dump(),
+        "units_note": "E, fy, fu and fc are in MPa; density is kg/m3; poisson is dimensionless; alpha_per_C is 1/°C."
+    }
+
 
 @app.post("/api/sections/compute")
 def compute_section(req: SectionRequest):
@@ -133,7 +171,7 @@ def compute_section(req: SectionRequest):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.4.0"}
+    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.5.0"}
 
 @app.post("/api/solve")
 def solve(req: SolveRequest):
