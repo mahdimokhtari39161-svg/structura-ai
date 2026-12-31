@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Structura AI Analysis API", version="0.2.0")
+app = FastAPI(title="Structura AI Analysis API", version="0.3.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 class Node(BaseModel):
@@ -30,10 +30,17 @@ class MemberLoad(BaseModel):
     qx: float = 0.0
     qy: float = 0.0
 
+class Restraint(BaseModel):
+    node: int
+    ux: bool = False
+    uy: bool = False
+    rz: bool = False
+
 class ModelData(BaseModel):
     nodes: list[Node]
     members: list[Member]
-    supports: list[int]
+    supports: list[int] = Field(default_factory=list)
+    restraints: list[Restraint] = Field(default_factory=list)
     loads: list[Load]
     member_loads: list[MemberLoad] = Field(default_factory=list)
 
@@ -76,7 +83,7 @@ def uniform_local_load(qx: float, qy: float, length: float) -> np.ndarray:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.2.0"}
+    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.3.0"}
 
 @app.post("/api/solve")
 def solve(req: SolveRequest):
@@ -131,13 +138,32 @@ def solve(req: SolveRequest):
             raise HTTPException(400, f"Load references unknown node {load.node}")
         k = 3 * index[load.node]
         F[k:k+3] += [load.fx, load.fy, load.mz]
-    fixed = []
-    for node_id in req.model.supports:
-        if node_id not in index:
-            raise HTTPException(400, f"Support references unknown node {node_id}")
-        k = 3 * index[node_id]
-        fixed.extend([k, k+1, k+2])
-    fixed = sorted(set(fixed))
+
+    fixed = set()
+    restrained_nodes = set()
+    if req.model.restraints:
+        restraint_ids = [r.node for r in req.model.restraints]
+        if len(set(restraint_ids)) != len(restraint_ids):
+            raise HTTPException(400, "Each node may have only one restraint definition")
+        for restraint in req.model.restraints:
+            if restraint.node not in index:
+                raise HTTPException(400, f"Restraint references unknown node {restraint.node}")
+            k = 3 * index[restraint.node]
+            dofs = [k + offset for offset, active in enumerate((restraint.ux, restraint.uy, restraint.rz)) if active]
+            fixed.update(dofs)
+            if dofs:
+                restrained_nodes.add(restraint.node)
+    else:
+        # Backward compatibility: legacy supports restrain ux, uy and rz.
+        for node_id in req.model.supports:
+            if node_id not in index:
+                raise HTTPException(400, f"Support references unknown node {node_id}")
+            k = 3 * index[node_id]
+            fixed.update([k, k+1, k+2])
+            restrained_nodes.add(node_id)
+    fixed = sorted(fixed)
+    if not fixed:
+        raise HTTPException(400, "At least one restrained degree of freedom is required")
     free = np.array([i for i in range(ndof) if i not in set(fixed)], dtype=int)
     if len(free) == 0:
         raise HTTPException(400, "No free degrees of freedom")
@@ -163,11 +189,12 @@ def solve(req: SolveRequest):
     return {
         "analysis_type": "linear_elastic_2d_frame",
         "dof_count": ndof,
+        "restrained_dof_count": len(fixed),
         "max_translation_mm": max(translations, default=0.0) * 1000.0,
         "max_rotation_rad": max((abs(float(U[3*i+2])) for i in range(len(nodes))), default=0.0),
         "displacements": [{"node": node.id, "ux": float(U[3*i]), "uy": float(U[3*i+1]), "rz": float(U[3*i+2])} for i,node in enumerate(nodes)],
-        "reactions": [{"node": node.id, "rx": float(reactions[3*i]), "ry": float(reactions[3*i+1]), "mz": float(reactions[3*i+2])} for i,node in enumerate(nodes) if node.id in req.model.supports],
+        "reactions": [{"node": node.id, "rx": float(reactions[3*i]), "ry": float(reactions[3*i+1]), "mz": float(reactions[3*i+2])} for i,node in enumerate(nodes) if node.id in restrained_nodes],
         "member_forces": member_forces,
         "matrix_condition_number": cond,
-        "units_note": "Use a consistent unit system. Member qx/qy are uniform local-axis forces per length; frontend sample properties and loads are illustrative."
+        "units_note": "Use a consistent unit system. Member qx/qy are uniform local-axis forces per length. Restraints independently constrain global ux, uy and rz. Legacy supports fully restrain all three DOFs."
     }
