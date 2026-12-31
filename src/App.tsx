@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Activity, Box, Building2, Cable, ChevronDown, CircleHelp, Download, FilePlus2, FolderOpen, Layers3, Play, Plus, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert } from 'lucide-react';
 import * as THREE from 'three';
 import SectionDesigner from './SectionDesigner';
+import MaterialsLibrary from './MaterialsLibrary';
 
 type Node2D = { id: number; x: number; y: number };
 type Member = { id: number; i: number; j: number; kind: 'column' | 'beam' };
@@ -145,7 +146,7 @@ export default function App() {
   }
 
   function exportProject() {
-    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '0.6.0', model }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '0.8.0', model }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'structura-project.json'; a.click(); URL.revokeObjectURL(url);
   }
 
@@ -162,7 +163,7 @@ export default function App() {
         <div className="side-divider"/>
         <div className="project-label">PROJECT</div>
         <div className="project-card"><div className="project-icon"><Building2 size={17}/></div><div><b>قاب نمونه بتنی / فولادی</b><small>مدل تحلیلی · 3D Frame</small></div></div>
-        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 0.7.0</div>
+        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 0.8.0</div>
       </aside>
       <main className="main">
         <div className="page-heading"><div><div className="eyebrow">STRUCTURAL MODELING / 01</div><h1>مدل‌سازی و تحلیل سازه</h1><p>هندسه قاب را تعریف کنید، مدل سه‌بعدی را بررسی و تحلیل خطی را اجرا کنید.</p></div><div className="heading-actions"><button className="secondary-btn" onClick={exportProject}><Download size={16}/> ذخیره پروژه</button><button className="primary-btn" onClick={buildModel}><FilePlus2 size={16}/> ساخت مدل</button></div></div>
@@ -199,6 +200,7 @@ export default function App() {
           })()}
           <div className="notice"><TriangleAlert size={17}/><span>{notice}<br/><b>محدودیت نسخه:</b> تحلیل فعلی خطی و دوبعدی است؛ طراحی آیین‌نامه‌ای، پایداری، اثرات مرتبه دوم و تأیید اجرایی هنوز پیاده‌سازی نشده‌اند.</span></div>
         </section>
+        <MaterialsLibrary />
         <SectionDesigner />
         <footer>STRUCTURA AI · ENGINEERING PREVIEW <span>DESIGNED FOR VERIFIED ENGINEERING WORKFLOWS</span></footer>
       </main>
