@@ -181,3 +181,58 @@ def test_concrete_material_rejects_missing_fc():
             name="Invalid concrete", kind="concrete", E_MPa=25000,
             density_kg_m3=2400, poisson=0.2
         )
+
+
+
+def test_member_specific_material_and_section_override_changes_stiffness():
+    from main import MemberProperties
+    length, E, I, tip_load = 3.0, 200e9, 8e-6, -1000.0
+    request = SolveRequest(
+        model=ModelData(
+            nodes=[Node(id=1, x=0.0, y=0.0), Node(id=2, x=length, y=0.0)],
+            members=[Member(id=1, i=1, j=2, kind="beam")],
+            supports=[1], loads=[Load(node=2, fy=tip_load)],
+        ),
+        properties=make_properties(),
+        member_properties=[MemberProperties(
+            member_id=1, material_name="Test steel", E_Pa=E, A_m2=0.01, I_m4=I
+        )],
+    )
+    result = solve(request)
+    tip = next(item for item in result["displacements"] if item["node"] == 2)
+    expected = abs(tip_load) * length**3 / (3 * E * I)
+    assert math.isclose(abs(tip["uy"]), expected, rel_tol=1e-9)
+    assert result["member_properties_used"][0]["material_name"] == "Test steel"
+
+
+def test_member_property_assignment_rejects_unknown_member():
+    from main import MemberProperties
+    request = SolveRequest(
+        model=ModelData(
+            nodes=[Node(id=1, x=0.0, y=0.0), Node(id=2, x=1.0, y=0.0)],
+            members=[Member(id=1, i=1, j=2, kind="beam")],
+            supports=[1], loads=[],
+        ),
+        properties=make_properties(),
+        member_properties=[MemberProperties(
+            member_id=99, material_name="Unknown", E_Pa=200e9, A_m2=0.01, I_m4=1e-5
+        )],
+    )
+    with pytest.raises(HTTPException):
+        solve(request)
+
+
+def test_duplicate_member_property_assignments_are_rejected():
+    from main import MemberProperties
+    assignment = MemberProperties(member_id=1, material_name="Steel", E_Pa=200e9, A_m2=0.01, I_m4=1e-5)
+    request = SolveRequest(
+        model=ModelData(
+            nodes=[Node(id=1, x=0.0, y=0.0), Node(id=2, x=1.0, y=0.0)],
+            members=[Member(id=1, i=1, j=2, kind="beam")],
+            supports=[1], loads=[],
+        ),
+        properties=make_properties(),
+        member_properties=[assignment, assignment],
+    )
+    with pytest.raises(HTTPException):
+        solve(request)
