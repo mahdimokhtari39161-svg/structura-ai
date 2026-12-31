@@ -114,8 +114,8 @@ function Scene({ model, result, deformationScale, selectedMember, diagramMode, o
 export default function App() {
   const [model, setModel] = useState<Model>(initialModel);
   const [materials, setMaterials] = useState<MaterialRecord[]>([]);
-  const [beamAssignment, setBeamAssignment] = useState<AssignmentGroup>({ materialName: '', areaMm2: 15000, inertiaMm4: 80000000 });
-  const [columnAssignment, setColumnAssignment] = useState<AssignmentGroup>({ materialName: '', areaMm2: 20000, inertiaMm4: 120000000 });
+  const [beamAssignment, setBeamAssignment] = useState<AssignmentGroup>({ materialName: '', areaMm2: 15000, inertiaMm4: 80000000, sectionDesignation: '' });
+  const [columnAssignment, setColumnAssignment] = useState<AssignmentGroup>({ materialName: '', areaMm2: 20000, inertiaMm4: 120000000, sectionDesignation: '' });
   const [bays, setBays] = useState(3);
   const [stories, setStories] = useState(3);
   const [span, setSpan] = useState(5);
@@ -143,7 +143,7 @@ export default function App() {
     setBusy(true); setNotice('در حال ارسال مدل به موتور تحلیل…');
     try {
       const base = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-      const response = await fetch(base + '/api/solve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, properties: { E: 200000000, A_column: 0.02, I_column: 0.00012, A_beam: 0.015, I_beam: 0.00008 }, member_properties: model.members.map(member => { const group = member.kind === 'beam' ? beamAssignment : columnAssignment; const material = materials.find(item => item.name === group.materialName); return material ? { member_id: member.id, material_name: material.name, E_Pa: material.E_MPa * 1e6, A_m2: group.areaMm2 * 1e-6, I_m4: group.inertiaMm4 * 1e-12 } : null; }).filter(Boolean) }) });
+      const response = await fetch(base + '/api/solve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, properties: { E: 200000000, A_column: 0.02, I_column: 0.00012, A_beam: 0.015, I_beam: 0.00008 }, member_properties: model.members.map(member => { const group = member.kind === 'beam' ? beamAssignment : columnAssignment; const material = materials.find(item => item.name === group.materialName); return material ? { member_id: member.id, material_name: material.name, section_name: group.sectionDesignation || 'مقطع سفارشی', E_Pa: material.E_MPa * 1e6, A_m2: group.areaMm2 * 1e-6, I_m4: group.inertiaMm4 * 1e-12 } : null; }).filter(Boolean) }) });
       if (!response.ok) throw new Error((await response.json()).detail || 'API error');
       const data = await response.json(); setResult(data); setNotice('تحلیل خطی با موفقیت انجام شد. نتایج نیازمند کنترل مستقل هستند.');
     } catch (e: any) { setNotice('موتور تحلیل در دسترس نیست: ' + e.message + ' — ابتدا Backend را طبق README اجرا کنید.'); }
@@ -151,7 +151,7 @@ export default function App() {
   }
 
   function exportProject() {
-    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '0.9.0', model }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '1.0.0', model, materials, beamAssignment, columnAssignment }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'structura-project.json'; a.click(); URL.revokeObjectURL(url);
   }
 
