@@ -99,7 +99,7 @@ export default function MemberAssignments(props: Props) {
 
   return <section className="panel" style={{ marginTop: 20, padding: 22, color: '#e8eef6' }}>
     <div className="panel-head">
-      <div><h2>تخصیص مصالح و مقاطع به اعضا</h2><small>MEMBER PROPERTY ASSIGNMENT / 1.0.0</small></div>
+      <div><h2>تخصیص مصالح و مقاطع به اعضا</h2><small>MEMBER PROPERTY ASSIGNMENT / 1.1.0</small></div>
       <span className="result-pill">ANALYSIS INPUT</span>
     </div>
     <p style={{ color: '#9fb0c4', fontSize: 13, lineHeight: 1.8 }}>
