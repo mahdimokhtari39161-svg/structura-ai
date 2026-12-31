@@ -1,0 +1,46 @@
+# Structura AI
+**Unified Structural Engineering Platform — MVP**
+
+A modular engineering workspace for structural modeling, analysis, design workflows and drawing exchange.
+
+## MVP scope
+- Parametric 2D frame model (bays, stories, geometry, material properties)
+- Interactive 3D preview
+- Linear-elastic 2D frame solver (Euler–Bernoulli frame elements, 3 DOF/node)
+- Displacement and member-force results
+- JSON project export/import
+- Engineering assumptions and limitations shown in the UI
+
+## Architecture
+- Frontend: React + TypeScript + Vite + Three.js
+- Backend: Python + FastAPI + NumPy
+- API: JSON over HTTP
+- Planned integrations: CSI OAPI (SAP2000/ETABS), IFC/Revit, DXF, Rhino/Grasshopper
+
+## Run locally
+### Backend
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+```
+
+### Frontend
+```bash
+npm install
+npm run dev
+```
+Set `VITE_API_URL=http://localhost:8000` if the API is hosted elsewhere.
+
+## Important engineering notice
+The solver is an educational/research MVP for linear-elastic 2D frame analysis. It is not a code-compliant design engine and must not be used as the sole basis for construction or safety decisions. Independent verification, validation against benchmark problems, applicable codes and review by a qualified structural engineer are required.
+
+## Roadmap
+1. Verify solver against published benchmark cases.
+2. Add load cases and combinations, releases, distributed loads and stability checks.
+3. Add concrete/steel design modules with explicit code editions.
+4. Add IFC/DXF import/export and CSI OAPI adapters.
+5. Add geotechnical and nonlinear analysis through validated specialist engines.
