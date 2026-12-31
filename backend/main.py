@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
-app = FastAPI(title="Structura AI Analysis API", version="0.5.0")
+app = FastAPI(title="Structura AI Analysis API", version="0.6.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 class Node(BaseModel):
@@ -51,9 +51,18 @@ class Properties(BaseModel):
     A_beam: float = Field(gt=0)
     I_beam: float = Field(gt=0)
 
+class MemberProperties(BaseModel):
+    member_id: int
+    material_name: str = Field(min_length=1, max_length=80)
+    E_Pa: float = Field(gt=0)
+    A_m2: float = Field(gt=0)
+    I_m4: float = Field(gt=0)
+
+
 class SolveRequest(BaseModel):
     model: ModelData
     properties: Properties
+    member_properties: list[MemberProperties] = Field(default_factory=list)
 
 class Material(BaseModel):
     name: str = Field(min_length=2, max_length=80)
@@ -171,7 +180,7 @@ def compute_section(req: SectionRequest):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.5.0"}
+    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.6.0"}
 
 @app.post("/api/solve")
 def solve(req: SolveRequest):
@@ -191,6 +200,13 @@ def solve(req: SolveRequest):
     K = np.zeros((ndof, ndof), dtype=float)
     F = np.zeros(ndof, dtype=float)
     element_data = []
+    assigned_ids = [item.member_id for item in req.member_properties]
+    if len(set(assigned_ids)) != len(assigned_ids):
+        raise HTTPException(400, "Each member may have only one assigned property set")
+    unknown_assignments = set(assigned_ids) - set(member_ids)
+    if unknown_assignments:
+        raise HTTPException(400, f"Member properties reference unknown members: {sorted(unknown_assignments)}")
+    assigned_properties = {item.member_id: item for item in req.member_properties}
     for m in members:
         if m.i not in index or m.j not in index or m.i == m.j:
             raise HTTPException(400, f"Invalid connectivity in member {m.id}")
@@ -199,9 +215,13 @@ def solve(req: SolveRequest):
         L = float(np.hypot(dx, dy))
         if L <= 1e-9:
             raise HTTPException(400, f"Zero-length member {m.id}")
-        E = req.properties.E
-        A = req.properties.A_column if m.kind == "column" else req.properties.A_beam
-        I = req.properties.I_column if m.kind == "column" else req.properties.I_beam
+        assigned = assigned_properties.get(m.id)
+        if assigned is not None:
+            E, A, I = assigned.E_Pa, assigned.A_m2, assigned.I_m4
+        else:
+            E = req.properties.E
+            A = req.properties.A_column if m.kind == "column" else req.properties.A_beam
+            I = req.properties.I_column if m.kind == "column" else req.properties.I_beam
         c, s = dx/L, dy/L
         T = transform(c, s)
         kl = frame_element(E, A, I, L)
@@ -292,6 +312,7 @@ def solve(req: SolveRequest):
     translations = [float(np.hypot(U[3*i], U[3*i+1])) for i in range(len(nodes))]
     return {
         "analysis_type": "linear_elastic_2d_frame",
+        "member_properties_used": [{"member_id": m.member_id, "material_name": m.material_name, "E_Pa": m.E_Pa, "A_m2": m.A_m2, "I_m4": m.I_m4} for m in req.member_properties],
         "dof_count": ndof,
         "restrained_dof_count": len(fixed),
         "max_translation_mm": max(translations, default=0.0) * 1000.0,
