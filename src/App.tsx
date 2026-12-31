@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 type Node2D = { id: number; x: number; y: number };
 type Member = { id: number; i: number; j: number; kind: 'column' | 'beam' };
-type Model = { nodes: Node2D[]; members: Member[]; supports: number[]; loads: { node: number; fx: number; fy: number; mz: number }[] };
+type Model = { nodes: Node2D[]; members: Member[]; supports: number[]; loads: { node: number; fx: number; fy: number; mz: number }[]; member_loads: { member: number; qx?: number; qy?: number }[] };
 
 const initialModel = (): Model => {
   const nodes: Node2D[] = [];
@@ -19,7 +19,7 @@ const initialModel = (): Model => {
   }
   const supports = Array.from({ length: bays + 1 }, (_, i) => i);
   const loads = Array.from({ length: bays + 1 }, (_, i) => ({ node: stories * (bays + 1) + i, fx: i === bays ? 12 : 0, fy: -18, mz: 0 }));
-  return { nodes, members, supports, loads };
+  return { nodes, members, supports, loads, member_loads: [] };
 };
 
 function Scene({ model, result }: { model: Model; result: any }) {
@@ -54,6 +54,7 @@ export default function App() {
   const [stories, setStories] = useState(3);
   const [span, setSpan] = useState(5);
   const [height, setHeight] = useState(3.2);
+  const [uniformBeamLoad, setUniformBeamLoad] = useState(0);
   const [result, setResult] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('مدل نمونه آماده است. هندسه را تنظیم و تحلیل را اجرا کنید.');
@@ -65,7 +66,7 @@ export default function App() {
     for (let s = 1; s <= stories; s++) for (let b = 0; b < bays; b++) { const i = s * (bays + 1) + b; members.push({ id: members.length, i, j: i + 1, kind: 'beam' }); }
     const supports = Array.from({ length: bays + 1 }, (_, i) => i);
     const loads = Array.from({ length: bays + 1 }, (_, i) => ({ node: stories * (bays + 1) + i, fx: i === bays ? 12 : 0, fy: -18, mz: 0 }));
-    setModel({ nodes, members, supports, loads }); setResult(null); setNotice('هندسه جدید ساخته شد؛ هنوز تحلیل نشده است.');
+    setModel({ nodes, members, supports, loads, member_loads: members.filter(m => m.kind === 'beam' && uniformBeamLoad !== 0).map(m => ({ member: m.id, qy: -Math.abs(uniformBeamLoad) })) }); setResult(null); setNotice('هندسه جدید ساخته شد؛ هنوز تحلیل نشده است.');
   }
 
   async function analyze() {
@@ -110,7 +111,8 @@ export default function App() {
             <label>تعداد دهانه‌ها <b>{bays}</b><input type="range" min="1" max="8" value={bays} onChange={e=>setBays(+e.target.value)}/></label>
             <label>تعداد طبقات <b>{stories}</b><input type="range" min="1" max="12" value={stories} onChange={e=>setStories(+e.target.value)}/></label>
             <div className="two-inputs"><label>عرض دهانه (m)<input type="number" min=".5" max="20" step=".5" value={span} onChange={e=>setSpan(+e.target.value)}/></label><label>ارتفاع طبقه (m)<input type="number" min="2" max="6" step=".1" value={height} onChange={e=>setHeight(+e.target.value)}/></label></div>
-            <div className="settings-note"><SlidersHorizontal size={15}/> مقادیر مصالح و مقاطع فعلاً در تنظیمات نمونه موتور تحلیل تعریف شده‌اند.</div>
+            <label>بار گسترده قائم تیرها (kN/m)<input type="number" min="0" max="500" step="1" value={uniformBeamLoad} onChange={e=>setUniformBeamLoad(Math.max(0,+e.target.value))}/></label>
+            <div className="settings-note"><SlidersHorizontal size={15}/> بار گسترده به‌صورت یکنواخت و رو به پایین روی تمام تیرها اعمال می‌شود؛ بارگذاری موضعی و ترکیب بار هنوز در نسخه بعدی اضافه می‌شود.</div>
             <button className="primary-btn full" onClick={buildModel}><Plus size={16}/> به‌روزرسانی هندسه</button>
             <button className="analyze-btn" disabled={busy} onClick={analyze}><Play size={16} fill="currentColor"/>{busy ? 'در حال تحلیل…' : 'اجرای تحلیل خطی'}</button>
           </section>
