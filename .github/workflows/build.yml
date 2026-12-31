@@ -26,3 +26,5 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - run: python -m py_compile backend/main.py
       - run: cd backend && pytest -q
+
+# Benchmark test suite is part of backend CI.
