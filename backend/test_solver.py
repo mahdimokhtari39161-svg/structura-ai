@@ -33,7 +33,7 @@ def test_cantilever_tip_load_matches_euler_bernoulli_solution():
     assert len(diagram) == 21
     assert math.isclose(abs(diagram[0]["V"]), abs(tip_load), rel_tol=1e-9)
     assert math.isclose(abs(diagram[0]["M"]), abs(tip_load) * length, rel_tol=1e-9)
-    assert math.isclose(diagram[-1]["V"], 0.0, abs_tol=1e-8)
+    assert math.isclose(diagram[-1]["V"], diagram[0]["V"], rel_tol=1e-9)
     assert math.isclose(diagram[-1]["M"], 0.0, abs_tol=1e-8)
 
 
