@@ -55,6 +55,15 @@ class SolveRequest(BaseModel):
     model: ModelData
     properties: Properties
 
+class SectionRequest(BaseModel):
+    shape: Literal["rectangle", "i_section"]
+    width_mm: float | None = Field(default=None, gt=0)
+    height_mm: float = Field(gt=0)
+    flange_width_mm: float | None = Field(default=None, gt=0)
+    flange_thickness_mm: float | None = Field(default=None, gt=0)
+    web_thickness_mm: float | None = Field(default=None, gt=0)
+    density_kg_m3: float = Field(default=7850, gt=0)
+
 def frame_element(E: float, A: float, I: float, L: float) -> np.ndarray:
     EA_L = E * A / L
     EI = E * I
@@ -80,6 +89,38 @@ def uniform_local_load(qx: float, qy: float, length: float) -> np.ndarray:
         qx*length/2, qy*length/2, qy*length**2/12,
         qx*length/2, qy*length/2, -qy*length**2/12
     ], dtype=float)
+
+@app.post("/api/sections/compute")
+def compute_section(req: SectionRequest):
+    """Compute geometric properties for idealized prismatic sections; dimensions in mm."""
+    if req.shape == "rectangle":
+        if req.width_mm is None:
+            raise HTTPException(400, "width_mm is required for a rectangle")
+        b, h = req.width_mm, req.height_mm
+        area = b * h
+        ix = b * h**3 / 12.0
+        iy = h * b**3 / 12.0
+    else:
+        required = (req.flange_width_mm, req.flange_thickness_mm, req.web_thickness_mm)
+        if any(value is None for value in required):
+            raise HTTPException(400, "I-section requires flange_width_mm, flange_thickness_mm and web_thickness_mm")
+        bf, tf, tw, h = req.flange_width_mm, req.flange_thickness_mm, req.web_thickness_mm, req.height_mm
+        if 2 * tf >= h or tw >= bf:
+            raise HTTPException(400, "I-section dimensions are geometrically invalid")
+        area = 2 * bf * tf + (h - 2 * tf) * tw
+        ix = (bf * h**3 - (bf - tw) * (h - 2 * tf)**3) / 12.0
+        iy = (2 * tf * bf**3 + (h - 2 * tf) * tw**3) / 12.0
+    area_m2 = area * 1e-6
+    mass_per_m = area_m2 * req.density_kg_m3
+    return {
+        "shape": req.shape,
+        "area_mm2": area,
+        "Ix_mm4": ix,
+        "Iy_mm4": iy,
+        "mass_kg_m": mass_per_m,
+        "self_weight_kN_m": mass_per_m * 9.80665 / 1000.0,
+        "units_note": "Idealized sharp-corner geometry; dimensions in mm, inertias about centroidal principal axes. Excludes fillets, tapers, holes and manufacturing tolerances."
+    }
 
 @app.get("/health")
 def health():
