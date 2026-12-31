@@ -1,6 +1,8 @@
 import math
+import pytest
+from fastapi import HTTPException
 
-from main import ModelData, Node, Member, Load, MemberLoad, Properties, SolveRequest, solve
+from main import ModelData, Node, Member, Load, MemberLoad, Restraint, Properties, SolveRequest, solve
 
 
 def make_properties(E=200e9, I=8e-6):
@@ -50,3 +52,41 @@ def test_cantilever_uniform_member_load_matches_closed_form_solution():
     support = next(item for item in result["reactions"] if item["node"] == 10)
     assert math.isclose(support["ry"], -qy * length, rel_tol=1e-9)
     assert math.isclose(abs(support["mz"]), abs(qy) * length**2 / 2, rel_tol=1e-9)
+
+
+def test_pinned_roller_beam_has_independent_restraints_and_balanced_reactions():
+    length, E, I, point_load = 5.0, 200e9, 8e-6, -1000.0
+    request = SolveRequest(
+        model=ModelData(
+            nodes=[Node(id=1, x=0.0, y=0.0), Node(id=2, x=length, y=0.0)],
+            members=[Member(id=1, i=1, j=2, kind="beam")],
+            supports=[],
+            restraints=[
+                Restraint(node=1, ux=True, uy=True, rz=False),
+                Restraint(node=2, ux=False, uy=True, rz=False),
+            ],
+            loads=[Load(node=2, fy=point_load)],
+        ),
+        properties=make_properties(E, I),
+    )
+    result = solve(request)
+    r1 = next(item for item in result["reactions"] if item["node"] == 1)
+    r2 = next(item for item in result["reactions"] if item["node"] == 2)
+    assert math.isclose(r1["ry"], -point_load / 2, rel_tol=1e-9)
+    assert math.isclose(r2["ry"], -point_load / 2, rel_tol=1e-9)
+    assert math.isclose(r1["mz"], 0.0, abs_tol=1e-8)
+    assert math.isclose(r2["mz"], 0.0, abs_tol=1e-8)
+
+
+def test_restraint_rejects_unknown_node():
+    request = SolveRequest(
+        model=ModelData(
+            nodes=[Node(id=1, x=0.0, y=0.0), Node(id=2, x=1.0, y=0.0)],
+            members=[Member(id=1, i=1, j=2, kind="beam")],
+            loads=[],
+            restraints=[Restraint(node=99, ux=True, uy=True, rz=True)],
+        ),
+        properties=make_properties(),
+    )
+    with pytest.raises(HTTPException):
+        solve(request)
