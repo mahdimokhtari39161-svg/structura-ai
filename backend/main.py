@@ -193,7 +193,7 @@ def solve(req: SolveRequest):
                 "x": x,
                 "N": float(-end_forces[0] - qx*x),
                 "V": float(-end_forces[1] - qy*x),
-                "M": float(-end_forces[2] - end_forces[1]*x - qy*x*x/2.0)
+                "M": float(-end_forces[2] + end_forces[1]*x + qy*x*x/2.0)
             })
         member_forces.append({
             "member": m.id,
