@@ -1,0 +1,142 @@
+from __future__ import annotations
+from typing import Literal
+import numpy as np
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+app = FastAPI(title="Structura AI Analysis API", version="0.1.0")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
+
+class Node(BaseModel):
+    id: int
+    x: float
+    y: float
+
+class Member(BaseModel):
+    id: int
+    i: int
+    j: int
+    kind: Literal["column", "beam"]
+
+class Load(BaseModel):
+    node: int
+    fx: float = 0.0
+    fy: float = 0.0
+    mz: float = 0.0
+
+class ModelData(BaseModel):
+    nodes: list[Node]
+    members: list[Member]
+    supports: list[int]
+    loads: list[Load]
+
+class Properties(BaseModel):
+    E: float = Field(gt=0, description="Elastic modulus in consistent force/length units")
+    A_column: float = Field(gt=0)
+    I_column: float = Field(gt=0)
+    A_beam: float = Field(gt=0)
+    I_beam: float = Field(gt=0)
+
+class SolveRequest(BaseModel):
+    model: ModelData
+    properties: Properties
+
+def frame_element(E: float, A: float, I: float, L: float) -> np.ndarray:
+    EA_L = E * A / L
+    EI = E * I
+    L2, L3 = L * L, L * L * L
+    return np.array([
+        [ EA_L, 0, 0, -EA_L, 0, 0],
+        [0, 12*EI/L3, 6*EI/L2, 0, -12*EI/L3, 6*EI/L2],
+        [0, 6*EI/L2, 4*EI/L, 0, -6*EI/L2, 2*EI/L],
+        [-EA_L, 0, 0, EA_L, 0, 0],
+        [0, -12*EI/L3, -6*EI/L2, 0, 12*EI/L3, -6*EI/L2],
+        [0, 6*EI/L2, 2*EI/L, 0, -6*EI/L2, 4*EI/L]
+    ], dtype=float)
+
+def transform(c: float, s: float) -> np.ndarray:
+    return np.array([
+        [c,s,0,0,0,0],[-s,c,0,0,0,0],[0,0,1,0,0,0],
+        [0,0,0,c,s,0],[0,0,0,-s,c,0],[0,0,0,0,0,1]
+    ], dtype=float)
+
+@app.get("/health")
+def health():
+    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.1.0"}
+
+@app.post("/api/solve")
+def solve(req: SolveRequest):
+    nodes = req.model.nodes
+    members = req.model.members
+    if len(nodes) < 2 or not members:
+        raise HTTPException(400, "Model requires at least two nodes and one member")
+    ids = [n.id for n in nodes]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "Node IDs must be unique")
+    index = {node_id: i for i, node_id in enumerate(ids)}
+    ndof = 3 * len(nodes)
+    K = np.zeros((ndof, ndof), dtype=float)
+    element_data = []
+    for m in members:
+        if m.i not in index or m.j not in index or m.i == m.j:
+            raise HTTPException(400, f"Invalid connectivity in member {m.id}")
+        ni, nj = nodes[index[m.i]], nodes[index[m.j]]
+        dx, dy = nj.x-ni.x, nj.y-ni.y
+        L = float(np.hypot(dx, dy))
+        if L <= 1e-9:
+            raise HTTPException(400, f"Zero-length member {m.id}")
+        E = req.properties.E
+        A = req.properties.A_column if m.kind == "column" else req.properties.A_beam
+        I = req.properties.I_column if m.kind == "column" else req.properties.I_beam
+        c, s = dx/L, dy/L
+        T = transform(c, s)
+        kl = frame_element(E, A, I, L)
+        kg = T.T @ kl @ T
+        dofs = [3*index[m.i],3*index[m.i]+1,3*index[m.i]+2,3*index[m.j],3*index[m.j]+1,3*index[m.j]+2]
+        K[np.ix_(dofs,dofs)] += kg
+        element_data.append((m, dofs, T, kl, L))
+    F = np.zeros(ndof, dtype=float)
+    for load in req.model.loads:
+        if load.node not in index:
+            raise HTTPException(400, f"Load references unknown node {load.node}")
+        k = 3 * index[load.node]
+        F[k:k+3] += [load.fx, load.fy, load.mz]
+    fixed = []
+    for node_id in req.model.supports:
+        if node_id not in index:
+            raise HTTPException(400, f"Support references unknown node {node_id}")
+        k = 3 * index[node_id]
+        fixed.extend([k, k+1, k+2])
+    fixed = sorted(set(fixed))
+    free = np.array([i for i in range(ndof) if i not in set(fixed)], dtype=int)
+    if len(free) == 0:
+        raise HTTPException(400, "No free degrees of freedom")
+    Kff = K[np.ix_(free, free)]
+    try:
+        cond = float(np.linalg.cond(Kff))
+        if not np.isfinite(cond) or cond > 1e14:
+            raise np.linalg.LinAlgError("Ill-conditioned stiffness matrix")
+        uf = np.linalg.solve(Kff, F[free])
+    except np.linalg.LinAlgError:
+        raise HTTPException(422, "Model is unstable or numerically ill-conditioned. Check supports, connectivity and properties.")
+    U = np.zeros(ndof, dtype=float)
+    U[free] = uf
+    reactions = K @ U - F
+    member_forces = []
+    for m, dofs, T, kl, L in element_data:
+        ul = T @ U[dofs]
+        q = kl @ ul
+        member_forces.append({"member": m.id, "length": L, "local_end_forces": [float(x) for x in q]})
+    translations = [float(np.hypot(U[3*i], U[3*i+1])) for i in range(len(nodes))]
+    return {
+        "analysis_type": "linear_elastic_2d_frame",
+        "dof_count": ndof,
+        "max_translation_mm": max(translations, default=0.0) * 1000.0,
+        "max_rotation_rad": max((abs(float(U[3*i+2])) for i in range(len(nodes))), default=0.0),
+        "displacements": [{"node": node.id, "ux": float(U[3*i]), "uy": float(U[3*i+1]), "rz": float(U[3*i+2])} for i,node in enumerate(nodes)],
+        "reactions": [{"node": node.id, "rx": float(reactions[3*i]), "ry": float(reactions[3*i+1]), "mz": float(reactions[3*i+2])} for i,node in enumerate(nodes) if node.id in req.model.supports],
+        "member_forces": member_forces,
+        "matrix_condition_number": cond,
+        "units_note": "Use a consistent unit system. Frontend sample properties and loads are illustrative, not code-calibrated."
+    }
