@@ -39,62 +39,72 @@ function ForcePlot({ title, values, unit }: { title: string; values: number[]; u
   </div>;
 }
 
-function Scene({ model, result, deformationScale }: { model: Model; result: any; deformationScale: number }) {
-  const scene = useMemo(() => {
+function Scene({ model, result, deformationScale, selectedMember, diagramMode, onSelectMember }: { model: Model; result: any; deformationScale: number; selectedMember: number | null; diagramMode: 'N' | 'V' | 'M'; onSelectMember: (id: number) => void }) {
+  const view = useMemo(() => {
     const s = new THREE.Scene(); s.background = new THREE.Color('#111d2d');
     const xs = model.nodes.map(n => n.x), ys = model.nodes.map(n => n.y);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-    const width = Math.max(1, maxX - minX), height = Math.max(1, maxY - minY);
-    const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
+    const width = Math.max(1, maxX - minX), centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
     const camera = new THREE.PerspectiveCamera(38, 1.8, 0.1, 2000);
-    const distance = Math.max(width, height) * 2.5 + 8;
-    camera.position.set(centerX + distance * .65, centerY + distance * .5, distance);
-    camera.lookAt(centerX, centerY, 0);
+    const distance = Math.max(width, maxY-minY, 1) * 2.5 + 8;
+    camera.position.set(centerX + distance*.65, centerY + distance*.5, distance); camera.lookAt(centerX, centerY, 0);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); renderer.setSize(900, 520, false);
     s.add(new THREE.AmbientLight(0xffffff, 1.5));
-    const light = new THREE.DirectionalLight(0xffffff, 2); light.position.set(centerX + 10, centerY + 20, 12); s.add(light);
-
-    const displacementMap = new Map<number, { ux: number; uy: number }>();
-    (result?.displacements || []).forEach((d: any) => displacementMap.set(d.node, { ux: d.ux, uy: d.uy }));
-    const maxDisplacement = Math.max(0, ...Array.from(displacementMap.values()).map(d => Math.hypot(d.ux, d.uy)));
-    const amplification = maxDisplacement > 1e-12 ? deformationScale : 1;
-    const originalMaterial = new THREE.MeshStandardMaterial({ color: '#647b96', metalness: .15, roughness: .65, transparent: true, opacity: result ? .28 : .9 });
-    const deformedMaterial = new THREE.MeshStandardMaterial({ color: '#42c9aa', metalness: .3, roughness: .4 });
-    const addMember = (a: THREE.Vector3, b: THREE.Vector3, material: THREE.Material, radius: number) => {
-      const dir = new THREE.Vector3().subVectors(b, a);
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, Math.max(dir.length(), .001), 10), material);
-      mesh.position.copy(a).add(b).multiplyScalar(.5);
-      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-      s.add(mesh);
-    };
-
-    model.members.forEach(m => {
-      const na = model.nodes[m.i], nb = model.nodes[m.j];
-      const originalA = new THREE.Vector3(na.x, na.y, 0), originalB = new THREE.Vector3(nb.x, nb.y, 0);
-      if (result) addMember(originalA, originalB, originalMaterial, .045);
-      const da = displacementMap.get(na.id) || { ux: 0, uy: 0 };
-      const db = displacementMap.get(nb.id) || { ux: 0, uy: 0 };
-      const deformedA = new THREE.Vector3(na.x + da.ux * amplification, na.y + da.uy * amplification, .08);
-      const deformedB = new THREE.Vector3(nb.x + db.ux * amplification, nb.y + db.uy * amplification, .08);
-      addMember(deformedA, deformedB, result ? deformedMaterial : originalMaterial, result ? .075 : .065);
+    const light = new THREE.DirectionalLight(0xffffff, 2); light.position.set(centerX+10, centerY+20, 12); s.add(light);
+    const displacementMap = new Map<number, { ux:number; uy:number; rz:number }>();
+    (result?.displacements || []).forEach((d:any)=>displacementMap.set(d.node,{ux:d.ux,uy:d.uy,rz:d.rz}));
+    const maxD = Math.max(0,...Array.from(displacementMap.values()).map(d=>Math.hypot(d.ux,d.uy)));
+    const amp = maxD>1e-12 ? deformationScale : 1;
+    const ghostMat = new THREE.MeshStandardMaterial({color:'#647b96',transparent:true,opacity:result?.22:.9});
+    const forceByMember = new Map<number,number>();
+    (result?.member_forces||[]).forEach((item:any)=>{
+      forceByMember.set(item.member,Math.max(0,...(item.force_diagram||[]).map((p:any)=>Math.abs(Number(p[diagramMode])||0))));
     });
-    model.nodes.forEach(n => {
-      const original = new THREE.Vector3(n.x, n.y, 0);
-      if (result) {
-        const ghost = new THREE.Mesh(new THREE.SphereGeometry(.075, 10, 10), originalMaterial);
-        ghost.position.copy(original); s.add(ghost);
+    const forceMax = Math.max(1e-12,...Array.from(forceByMember.values()));
+    const nodeById = new Map(model.nodes.map(n=>[n.id,n]));
+    model.members.forEach(m=>{
+      const na=nodeById.get(m.i)!, nb=nodeById.get(m.j)!;
+      if(result){
+        const a=new THREE.Vector3(na.x,na.y,0), b=new THREE.Vector3(nb.x,nb.y,0), dir=new THREE.Vector3().subVectors(b,a);
+        const ghost=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,Math.max(dir.length(),.001),8),ghostMat);
+        ghost.position.copy(a).add(b).multiplyScalar(.5); ghost.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize()); s.add(ghost);
       }
-      const d = displacementMap.get(n.id) || { ux: 0, uy: 0 };
-      const point = new THREE.Mesh(new THREE.SphereGeometry(.11, 12, 12), new THREE.MeshStandardMaterial({ color: result ? '#f2b66d' : '#8ba6c7' }));
-      point.position.set(n.x + d.ux * amplification, n.y + d.uy * amplification, .08); s.add(point);
+      const da=displacementMap.get(na.id)||{ux:0,uy:0,rz:0}, db=displacementMap.get(nb.id)||{ux:0,uy:0,rz:0};
+      const dx=nb.x-na.x,dy=nb.y-na.y,L=Math.hypot(dx,dy),co=dx/L,si=dy/L;
+      const u1=co*da.ux+si*da.uy,v1=-si*da.ux+co*da.uy,u2=co*db.ux+si*db.uy,v2=-si*db.ux+co*db.uy;
+      const pts:THREE.Vector3[]=[];
+      for(let k=0;k<=24;k++){
+        const r=k/24,r2=r*r,r3=r2*r;
+        const axial=(1-r)*u1+r*u2;
+        const transverse=(1-3*r2+2*r3)*v1+L*(r-2*r2+r3)*da.rz+(3*r2-2*r3)*v2+L*(-r2+r3)*db.rz;
+        const gu=axial*co-transverse*si,gv=axial*si+transverse*co;
+        pts.push(new THREE.Vector3(na.x+gu*amp,na.y+gv*amp,.09));
+      }
+      const curve=new THREE.CatmullRomCurve3(pts);
+      const color=result?new THREE.Color().setHSL(.62-.62*(forceByMember.get(m.id)||0)/forceMax,.78,.52):new THREE.Color('#8ba6c7');
+      if(selectedMember===m.id&&result) color.set('#ffd166');
+      const mesh=new THREE.Mesh(new THREE.TubeGeometry(curve,48,result?.075:.06,8,false),new THREE.MeshStandardMaterial({color,metalness:.22,roughness:.42}));
+      mesh.userData.memberId=m.id; s.add(mesh);
     });
-    const grid = new THREE.GridHelper(Math.max(width, 20) * 2, 32, '#34465c', '#26364a');
-    grid.position.set(centerX, minY, 0); s.add(grid);
-    renderer.render(s, camera);
-    return renderer.domElement;
-  }, [model, result, deformationScale]);
-  return <div className="scene" ref={el => { if (el && scene && !el.contains(scene)) { el.innerHTML = ''; el.appendChild(scene); } }} />;
+    model.nodes.forEach(n=>{
+      if(result){const ghost=new THREE.Mesh(new THREE.SphereGeometry(.065,8,8),ghostMat);ghost.position.set(n.x,n.y,0);s.add(ghost);}
+      const d=displacementMap.get(n.id)||{ux:0,uy:0,rz:0};
+      const point=new THREE.Mesh(new THREE.SphereGeometry(.095,10,10),new THREE.MeshStandardMaterial({color:result?'#f2b66d':'#8ba6c7'}));
+      point.position.set(n.x+d.ux*amp,n.y+d.uy*amp,.1);s.add(point);
+    });
+    const grid=new THREE.GridHelper(Math.max(width,20)*2,32,'#34465c','#26364a');grid.position.set(centerX,minY,0);s.add(grid);
+    renderer.render(s,camera);return {canvas:renderer.domElement,scene:s,camera};
+  },[model,result,deformationScale,selectedMember,diagramMode]);
+  function pickMember(event: React.MouseEvent<HTMLDivElement>){
+    if(!result)return;
+    const rect=event.currentTarget.getBoundingClientRect();
+    const pointer=new THREE.Vector2(((event.clientX-rect.left)/rect.width)*2-1,-((event.clientY-rect.top)/rect.height)*2+1);
+    const ray=new THREE.Raycaster();ray.setFromCamera(pointer,view.camera);
+    const hit=ray.intersectObjects(view.scene.children,true).find(item=>Number.isInteger(item.object.userData.memberId));
+    if(hit)onSelectMember(hit.object.userData.memberId);
+  }
+  return <div className="scene" onClick={pickMember} ref={el=>{if(el&&view.canvas&&!el.contains(view.canvas)){el.innerHTML='';el.appendChild(view.canvas);}}}/>;
 }
 
 export default function App() {
@@ -108,6 +118,7 @@ export default function App() {
   const [result, setResult] = useState<any>(null);
   const [selectedMember, setSelectedMember] = useState<number | null>(null);
   const [deformationScale, setDeformationScale] = useState(50);
+  const [diagramMode, setDiagramMode] = useState<'N' | 'V' | 'M'>('M');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('مدل نمونه آماده است. هندسه را تنظیم و تحلیل را اجرا کنید.');
 
@@ -133,7 +144,7 @@ export default function App() {
   }
 
   function exportProject() {
-    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '0.5.0', model }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '0.6.0', model }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'structura-project.json'; a.click(); URL.revokeObjectURL(url);
   }
 
@@ -150,7 +161,7 @@ export default function App() {
         <div className="side-divider"/>
         <div className="project-label">PROJECT</div>
         <div className="project-card"><div className="project-icon"><Building2 size={17}/></div><div><b>قاب نمونه بتنی / فولادی</b><small>مدل تحلیلی · 3D Frame</small></div></div>
-        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 0.5.0</div>
+        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 0.6.0</div>
       </aside>
       <main className="main">
         <div className="page-heading"><div><div className="eyebrow">STRUCTURAL MODELING / 01</div><h1>مدل‌سازی و تحلیل سازه</h1><p>هندسه قاب را تعریف کنید، مدل سه‌بعدی را بررسی و تحلیل خطی را اجرا کنید.</p></div><div className="heading-actions"><button className="secondary-btn" onClick={exportProject}><Download size={16}/> ذخیره پروژه</button><button className="primary-btn" onClick={buildModel}><FilePlus2 size={16}/> ساخت مدل</button></div></div>
@@ -158,7 +169,7 @@ export default function App() {
           <div className="metric"><span>گره‌ها</span><b>{model.nodes.length}</b><small>JOINTS</small></div><div className="metric"><span>اعضای سازه</span><b>{model.members.length}</b><small>FRAME ELEMENTS</small></div><div className="metric"><span>تکیه‌گاه‌ها</span><b>{model.restraints.length}</b><small>RESTRAINTS</small></div><div className="metric"><span>وضعیت تحلیل</span><b className={result ? 'good' : 'pending'}>{result ? 'انجام‌شده' : 'آماده'}</b><small>ANALYSIS</small></div>
         </div>
         <div className="content-grid">
-          <section className="panel model-panel"><div className="panel-head"><div><h2>نمای سه‌بعدی مدل</h2><small>3D STRUCTURAL VIEWPORT</small></div><span className="live-tag"><i/> LIVE MODEL</span></div><Scene model={model} result={result} deformationScale={deformationScale}/><div className="viewport-foot"><span><i className="legend-node"/> گره‌ها</span><span><i className="legend-member"/> اعضای قاب</span><span>واحد طول: متر</span>{result && <label className="deformation-control">ضریب نمایش تغییرشکل: <b>{deformationScale}×</b><input type="range" min="1" max="500" step="1" value={deformationScale} onChange={e=>setDeformationScale(+e.target.value)}/></label>}</div></section>
+          <section className="panel model-panel"><div className="panel-head"><div><h2>نمای سه‌بعدی مدل</h2><small>3D STRUCTURAL VIEWPORT</small></div><span className="live-tag"><i/> LIVE MODEL</span></div><Scene model={model} result={result} deformationScale={deformationScale} selectedMember={selectedMember} diagramMode={diagramMode} onSelectMember={setSelectedMember}/><div className="viewport-foot"><span><i className="legend-node"/> گره‌ها</span><span><i className="legend-member"/> اعضای قاب</span><span>واحد طول: متر</span>{result && <div className="force-mode-control"><span>رنگ‌بندی بر اساس:</span>{(['N','V','M'] as const).map(mode=><button key={mode} className={diagramMode===mode?'active':''} onClick={()=>setDiagramMode(mode)}>{mode}</button>)}</div>}{result && <label className="deformation-control">ضریب نمایش تغییرشکل: <b>{deformationScale}×</b><input type="range" min="1" max="500" step="1" value={deformationScale} onChange={e=>setDeformationScale(+e.target.value)}/></label>}</div></section>
           <section className="panel controls-panel"><div className="panel-head"><div><h2>پارامترهای هندسی</h2><small>GEOMETRY SETTINGS</small></div><Settings2 size={18}/></div>
             <label>تعداد دهانه‌ها <b>{bays}</b><input type="range" min="1" max="8" value={bays} onChange={e=>setBays(+e.target.value)}/></label>
             <label>تعداد طبقات <b>{stories}</b><input type="range" min="1" max="12" value={stories} onChange={e=>setStories(+e.target.value)}/></label>
