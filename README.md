@@ -33,6 +33,14 @@ uvicorn main:app --reload --port 8000
 npm install
 npm run dev
 ```
+
+### Solver benchmark tests
+```bash
+cd backend
+pip install -r requirements.txt
+pytest -q
+```
+The CI pipeline includes an analytical cantilever-beam benchmark for tip deflection, rotation and support reactions.
 Set `VITE_API_URL=http://localhost:8000` if the API is hosted elsewhere.
 
 ## Important engineering notice
