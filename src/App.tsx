@@ -1,0 +1,126 @@
+import { useMemo, useState } from 'react';
+import { Activity, Box, Building2, Cable, ChevronDown, CircleHelp, Download, FilePlus2, FolderOpen, Layers3, Play, Plus, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert } from 'lucide-react';
+import * as THREE from 'three';
+
+type Node2D = { id: number; x: number; y: number };
+type Member = { id: number; i: number; j: number; kind: 'column' | 'beam' };
+type Model = { nodes: Node2D[]; members: Member[]; supports: number[]; loads: { node: number; fx: number; fy: number; mz: number }[] };
+
+const initialModel = (): Model => {
+  const nodes: Node2D[] = [];
+  const members: Member[] = [];
+  const bays = 3, stories = 3, span = 5, height = 3.2;
+  for (let s = 0; s <= stories; s++) for (let b = 0; b <= bays; b++) nodes.push({ id: nodes.length, x: b * span, y: s * height });
+  for (let s = 0; s < stories; s++) for (let b = 0; b <= bays; b++) {
+    const i = s * (bays + 1) + b; members.push({ id: members.length, i, j: i + bays + 1, kind: 'column' });
+  }
+  for (let s = 1; s <= stories; s++) for (let b = 0; b < bays; b++) {
+    const i = s * (bays + 1) + b; members.push({ id: members.length, i, j: i + 1, kind: 'beam' });
+  }
+  const supports = Array.from({ length: bays + 1 }, (_, i) => i);
+  const loads = Array.from({ length: bays + 1 }, (_, i) => ({ node: stories * (bays + 1) + i, fx: i === bays ? 12 : 0, fy: -18, mz: 0 }));
+  return { nodes, members, supports, loads };
+};
+
+function Scene({ model, result }: { model: Model; result: any }) {
+  const scene = useMemo(() => {
+    const s = new THREE.Scene(); s.background = new THREE.Color('#111d2d');
+    const camera = new THREE.PerspectiveCamera(38, 1.8, 0.1, 1000);
+    camera.position.set(18, 14, 24); camera.lookAt(7.5, 4.8, 0);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); renderer.setSize(900, 520, false);
+    s.add(new THREE.AmbientLight(0xffffff, 1.5));
+    const light = new THREE.DirectionalLight(0xffffff, 2); light.position.set(10, 20, 12); s.add(light);
+    const material = new THREE.MeshStandardMaterial({ color: result ? '#38c8a4' : '#8ba6c7', metalness: .35, roughness: .45 });
+    const radius = .075;
+    model.members.forEach(m => {
+      const a = model.nodes[m.i], b = model.nodes[m.j];
+      const start = new THREE.Vector3(a.x, a.y, 0), end = new THREE.Vector3(b.x, b.y, 0);
+      const dir = new THREE.Vector3().subVectors(end, start);
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, dir.length(), 10), material);
+      mesh.position.copy(start).add(end).multiplyScalar(.5); mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.normalize()); s.add(mesh);
+    });
+    model.nodes.forEach(n => { const dot = new THREE.Mesh(new THREE.SphereGeometry(.12, 12, 12), new THREE.MeshStandardMaterial({ color: '#f2b66d' })); dot.position.set(n.x,n.y,0); s.add(dot); });
+    const grid = new THREE.GridHelper(32, 32, '#34465c', '#26364a'); grid.position.set(7.5, 0, 0); s.add(grid);
+    renderer.render(s, camera);
+    return renderer.domElement;
+  }, [model, result]);
+  return <div className="scene" ref={el => { if (el && scene && !el.contains(scene)) { el.innerHTML = ''; el.appendChild(scene); } }} />;
+}
+
+export default function App() {
+  const [model, setModel] = useState<Model>(initialModel);
+  const [bays, setBays] = useState(3);
+  const [stories, setStories] = useState(3);
+  const [span, setSpan] = useState(5);
+  const [height, setHeight] = useState(3.2);
+  const [result, setResult] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('مدل نمونه آماده است. هندسه را تنظیم و تحلیل را اجرا کنید.');
+
+  function buildModel() {
+    const nodes: Node2D[] = [], members: Member[] = [];
+    for (let s = 0; s <= stories; s++) for (let b = 0; b <= bays; b++) nodes.push({ id: nodes.length, x: b * span, y: s * height });
+    for (let s = 0; s < stories; s++) for (let b = 0; b <= bays; b++) { const i = s * (bays + 1) + b; members.push({ id: members.length, i, j: i + bays + 1, kind: 'column' }); }
+    for (let s = 1; s <= stories; s++) for (let b = 0; b < bays; b++) { const i = s * (bays + 1) + b; members.push({ id: members.length, i, j: i + 1, kind: 'beam' }); }
+    const supports = Array.from({ length: bays + 1 }, (_, i) => i);
+    const loads = Array.from({ length: bays + 1 }, (_, i) => ({ node: stories * (bays + 1) + i, fx: i === bays ? 12 : 0, fy: -18, mz: 0 }));
+    setModel({ nodes, members, supports, loads }); setResult(null); setNotice('هندسه جدید ساخته شد؛ هنوز تحلیل نشده است.');
+  }
+
+  async function analyze() {
+    setBusy(true); setNotice('در حال ارسال مدل به موتور تحلیل…');
+    try {
+      const base = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+      const response = await fetch(base + '/api/solve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, properties: { E: 200000000, A_column: 0.02, I_column: 0.00012, A_beam: 0.015, I_beam: 0.00008 } }) });
+      if (!response.ok) throw new Error((await response.json()).detail || 'API error');
+      const data = await response.json(); setResult(data); setNotice('تحلیل خطی با موفقیت انجام شد. نتایج نیازمند کنترل مستقل هستند.');
+    } catch (e: any) { setNotice('موتور تحلیل در دسترس نیست: ' + e.message + ' — ابتدا Backend را طبق README اجرا کنید.'); }
+    finally { setBusy(false); }
+  }
+
+  function exportProject() {
+    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '0.1.0', model }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'structura-project.json'; a.click(); URL.revokeObjectURL(url);
+  }
+
+  return <div className="app-shell">
+    <header className="topbar">
+      <div className="brand"><div className="brand-mark"><Layers3 size={23}/></div><div><strong>STRUCTURA <span>AI</span></strong><small>STRUCTURAL ENGINEERING SUITE</small></div></div>
+      <div className="top-actions"><span className="cloud-status"><i/> محیط طراحی محلی</span><button className="icon-btn" title="راهنما"><CircleHelp size={18}/></button><div className="avatar">S</div></div>
+    </header>
+    <div className="workspace">
+      <aside className="sidebar">
+        <div className="project-label">PROJECT WORKSPACE</div>
+        <button className="side-active"><Building2 size={18}/> مدل سازه <ChevronDown size={15}/></button>
+        <button><Activity size={18}/> تحلیل و نتایج</button><button><SlidersHorizontal size={18}/> طراحی اعضا</button><button><Cable size={18}/> اتصالات</button><button><Box size={18}/> مدل سه‌بعدی</button><button><Download size={18}/> خروجی و گزارش</button>
+        <div className="side-divider"/>
+        <div className="project-label">PROJECT</div>
+        <div className="project-card"><div className="project-icon"><Building2 size={17}/></div><div><b>قاب نمونه بتنی / فولادی</b><small>مدل تحلیلی · 3D Frame</small></div></div>
+        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 0.1.0</div>
+      </aside>
+      <main className="main">
+        <div className="page-heading"><div><div className="eyebrow">STRUCTURAL MODELING / 01</div><h1>مدل‌سازی و تحلیل سازه</h1><p>هندسه قاب را تعریف کنید، مدل سه‌بعدی را بررسی و تحلیل خطی را اجرا کنید.</p></div><div className="heading-actions"><button className="secondary-btn" onClick={exportProject}><Download size={16}/> ذخیره پروژه</button><button className="primary-btn" onClick={buildModel}><FilePlus2 size={16}/> ساخت مدل</button></div></div>
+        <div className="metrics">
+          <div className="metric"><span>گره‌ها</span><b>{model.nodes.length}</b><small>JOINTS</small></div><div className="metric"><span>اعضای سازه</span><b>{model.members.length}</b><small>FRAME ELEMENTS</small></div><div className="metric"><span>تکیه‌گاه‌ها</span><b>{model.supports.length}</b><small>RESTRAINTS</small></div><div className="metric"><span>وضعیت تحلیل</span><b className={result ? 'good' : 'pending'}>{result ? 'انجام‌شده' : 'آماده'}</b><small>ANALYSIS</small></div>
+        </div>
+        <div className="content-grid">
+          <section className="panel model-panel"><div className="panel-head"><div><h2>نمای سه‌بعدی مدل</h2><small>3D STRUCTURAL VIEWPORT</small></div><span className="live-tag"><i/> LIVE MODEL</span></div><Scene model={model} result={result}/><div className="viewport-foot"><span><i className="legend-node"/> گره‌ها</span><span><i className="legend-member"/> اعضای قاب</span><span>واحد طول: متر</span></div></section>
+          <section className="panel controls-panel"><div className="panel-head"><div><h2>پارامترهای هندسی</h2><small>GEOMETRY SETTINGS</small></div><Settings2 size={18}/></div>
+            <label>تعداد دهانه‌ها <b>{bays}</b><input type="range" min="1" max="8" value={bays} onChange={e=>setBays(+e.target.value)}/></label>
+            <label>تعداد طبقات <b>{stories}</b><input type="range" min="1" max="12" value={stories} onChange={e=>setStories(+e.target.value)}/></label>
+            <div className="two-inputs"><label>عرض دهانه (m)<input type="number" min=".5" max="20" step=".5" value={span} onChange={e=>setSpan(+e.target.value)}/></label><label>ارتفاع طبقه (m)<input type="number" min="2" max="6" step=".1" value={height} onChange={e=>setHeight(+e.target.value)}/></label></div>
+            <div className="settings-note"><SlidersHorizontal size={15}/> مقادیر مصالح و مقاطع فعلاً در تنظیمات نمونه موتور تحلیل تعریف شده‌اند.</div>
+            <button className="primary-btn full" onClick={buildModel}><Plus size={16}/> به‌روزرسانی هندسه</button>
+            <button className="analyze-btn" disabled={busy} onClick={analyze}><Play size={16} fill="currentColor"/>{busy ? 'در حال تحلیل…' : 'اجرای تحلیل خطی'}</button>
+          </section>
+        </div>
+        <section className="panel results-panel"><div className="panel-head"><div><h2>خلاصه نتایج تحلیل</h2><small>LINEAR STATIC ANALYSIS</small></div><span className="result-pill">{result ? 'RESULTS AVAILABLE' : 'AWAITING ANALYSIS'}</span></div>
+          {result ? <div className="result-grid"><div><small>بیشینه تغییرمکان انتقالی</small><b>{result.max_translation_mm?.toFixed(3)} <em>mm</em></b></div><div><small>بیشینه دوران</small><b>{result.max_rotation_rad?.toExponential(3)} <em>rad</em></b></div><div><small>تعداد درجات آزادی</small><b>{result.dof_count}</b></div><div><small>کنترل حل</small><b className="good">حل عددی انجام شد</b></div></div> : <div className="empty-results"><Activity size={22}/><span>پس از اجرای تحلیل، خلاصه نتایج در این بخش نمایش داده می‌شود.</span></div>}
+          <div className="notice"><TriangleAlert size={17}/><span>{notice}<br/><b>محدودیت نسخه:</b> تحلیل فعلی خطی و دوبعدی است؛ طراحی آیین‌نامه‌ای، پایداری، اثرات مرتبه دوم و تأیید اجرایی هنوز پیاده‌سازی نشده‌اند.</span></div>
+        </section>
+        <footer>STRUCTURA AI · ENGINEERING PREVIEW <span>DESIGNED FOR VERIFIED ENGINEERING WORKFLOWS</span></footer>
+      </main>
+    </div>
+  </div>;
+}
