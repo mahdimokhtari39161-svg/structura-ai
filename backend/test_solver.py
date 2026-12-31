@@ -236,3 +236,31 @@ def test_duplicate_member_property_assignments_are_rejected():
     )
     with pytest.raises(HTTPException):
         solve(request)
+
+
+
+def test_section_catalog_contains_source_traced_symmetric_profiles():
+    from main import get_section_catalog
+    result = get_section_catalog()
+    assert result["count"] >= 5
+    ipe200 = next(item for item in result["sections"] if item["designation"] == "IPE 200")
+    assert ipe200["area_mm2"] == 2850
+    assert ipe200["Ix_mm4"] == 19400000
+    assert ipe200["Iy_mm4"] == 1420000
+    assert ipe200["analysis_ready"] is True
+    assert "orangebook.arcelormittal.com" in ipe200["source_url"]
+
+
+def test_asymmetric_channel_is_not_enabled_for_current_frame_solver():
+    from main import get_section_catalog
+    result = get_section_catalog(family="UPE")
+    assert result["count"] == 1
+    assert result["sections"][0]["designation"] == "UPE 200"
+    assert result["sections"][0]["analysis_ready"] is False
+
+
+def test_section_catalog_search_and_analysis_filter():
+    from main import get_section_catalog
+    result = get_section_catalog(search="HE 200", analysis_ready=True)
+    names = {item["designation"] for item in result["sections"]}
+    assert names == {"HE 200 A", "HE 200 B"}
