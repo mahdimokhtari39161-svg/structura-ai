@@ -63,7 +63,7 @@ export default function MaterialsLibrary({ onMaterialsChange }: { onMaterialsCha
 
   return <section className="panel" style={{ marginTop: 20, padding: 22, color: '#e8eef6' }}>
     <div className="panel-head">
-      <div><h2>مدیریت مصالح سازه</h2><small>MATERIAL DEFINITIONS / 0.8.0</small></div>
+      <div><h2>مدیریت مصالح سازه</h2><small>MATERIAL DEFINITIONS / 1.0.0</small></div>
       <span className="result-pill">USER DEFINED</span>
     </div>
     <p style={{ color: '#9fb0c4', fontSize: 13, lineHeight: 1.8 }}>
