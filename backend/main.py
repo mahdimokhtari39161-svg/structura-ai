@@ -172,7 +172,7 @@ def check_steel_member(req: SteelMemberCheckRequest):
         "Ag_mm2": Ag,
         "material": {"E_MPa": req.E_MPa, "Fy_MPa": req.Fy_MPa, "Fu_MPa": req.Fu_MPa},
         "resistance_factors": {"tension_yielding": 0.90, "tension_rupture": 0.75, "compression": 0.90},
-        "source_url": "https://www.aisc.org/aisc/publications/steel-standards/",
+        "source_url": "https://www.aisc.org/aisc/publications/current-standards/aisc-360",
     }
 
     if req.action == "tension":
