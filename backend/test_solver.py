@@ -264,3 +264,70 @@ def test_section_catalog_search_and_analysis_filter():
     result = get_section_catalog(search="HE 200", analysis_ready=True)
     names = {item["designation"] for item in result["sections"]}
     assert names == {"HE 200 A", "HE 200 B"}
+
+
+
+def test_aisc_tension_check_gross_yield_and_net_rupture_govern():
+    from main import SteelMemberCheckRequest, check_steel_member
+    request = SteelMemberCheckRequest(
+        action="tension", section_designation="IPE 200",
+        E_MPa=200000, Fy_MPa=345, Fu_MPa=450,
+        required_axial_kN=500, effective_net_area_mm2=2300
+    )
+    result = check_steel_member(request)
+    assert result["standard"] == "ANSI/AISC 360-22"
+    assert math.isclose(result["checks"][0]["available_strength_kN"], 0.9 * 345 * 2850 / 1000)
+    assert math.isclose(result["checks"][1]["available_strength_kN"], 0.75 * 450 * 2300 / 1000)
+    assert result["governing_limit_state"].startswith("Tensile rupture")
+    assert result["implemented_limit_state_status"] == "PASS"
+    assert result["overall_design_status"] == "LIMIT_STATES_PASS_REVIEW_REQUIRED"
+
+
+def test_aisc_compression_check_uses_both_principal_axes_and_reports_incomplete_scope():
+    from main import SteelMemberCheckRequest, check_steel_member
+    request = SteelMemberCheckRequest(
+        action="compression", section_designation="IPE 200",
+        E_MPa=200000, Fy_MPa=345, required_axial_kN=100,
+        Kx=1.0, Ky=1.0, Lx_mm=3000, Ly_mm=3000,
+        nonslender_elements_confirmed=True
+    )
+    result = check_steel_member(request)
+    assert len(result["axis_checks"]) == 2
+    assert result["governing_axis"] == "y"
+    assert result["governing_utilization"] < 1.0
+    assert result["implemented_limit_state_status"] == "PASS"
+    assert result["overall_design_status"] == "INCOMPLETE_REVIEW_REQUIRED"
+    assert any("AISC 360-22 Section E4" in warning for warning in result["warnings"])
+
+
+def test_aisc_compression_rejects_unconfirmed_nonslender_elements():
+    from pydantic import ValidationError
+    from main import SteelMemberCheckRequest
+    with pytest.raises(ValidationError):
+        SteelMemberCheckRequest(
+            action="compression", section_designation="IPE 200",
+            Fy_MPa=345, required_axial_kN=100,
+            Lx_mm=3000, Ly_mm=3000
+        )
+
+
+def test_aisc_tension_without_effective_net_area_is_explicitly_incomplete():
+    from main import SteelMemberCheckRequest, check_steel_member
+    result = check_steel_member(SteelMemberCheckRequest(
+        action="tension", section_designation="IPE 200",
+        Fy_MPa=345, Fu_MPa=450, required_axial_kN=100
+    ))
+    assert len(result["checks"]) == 1
+    assert any("effective net area Ae" in warning for warning in result["warnings"])
+    assert result["overall_design_status"] == "LIMIT_STATES_PASS_REVIEW_REQUIRED"
+
+
+def test_aisc_axial_check_rejects_unsupported_asymmetric_section():
+    from fastapi import HTTPException
+    from main import SteelMemberCheckRequest, check_steel_member
+    with pytest.raises(HTTPException):
+        check_steel_member(SteelMemberCheckRequest(
+            action="compression", section_designation="UPE 200",
+            Fy_MPa=345, required_axial_kN=100,
+            Lx_mm=3000, Ly_mm=3000, nonslender_elements_confirmed=True
+        ))
