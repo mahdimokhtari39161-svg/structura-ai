@@ -238,7 +238,7 @@ def check_steel_member(req: SteelMemberCheckRequest):
     status = "PASS" if utilization <= 1.0 else "FAIL"
     warnings = [
         "This calculation covers flexural buckling under AISC 360-22 Section E3 only.",
-        "Torsional and flexural-torsional buckling under Section E4 is not evaluated; it may govern.",
+        "Torsional and flexural-torsional buckling under AISC 360-22 Section E4 is not evaluated; it may govern.",
         "The user must verify nonslender-element limits per AISC 360-22 Table B4.1a and applicability of E3.",
         "Effective lengths and K factors must come from an appropriate stability analysis/design method; K=1.0 is not an automatic assumption.",
         "Second-order effects, frame stability, residual stresses beyond the AISC E3 curve, connection restraint and combined axial-flexural interaction are not evaluated.",
