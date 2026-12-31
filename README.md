@@ -1,5 +1,5 @@
 # Structura AI
-**Unified Structural Engineering Platform — MVP**
+**Unified Structural Engineering Platform — MVP**\n\nCurrent API version: `0.2.0`.
 
 A modular engineering workspace for structural modeling, analysis, design workflows and drawing exchange.
 
@@ -7,7 +7,7 @@ A modular engineering workspace for structural modeling, analysis, design workfl
 - Parametric 2D frame model (bays, stories, geometry, material properties)
 - Interactive 3D preview
 - Linear-elastic 2D frame solver (Euler–Bernoulli frame elements, 3 DOF/node)
-- Displacement and member-force results
+- Nodal point loads and uniform member loads in local member axes (`qx`, `qy`)\n- Displacement, support-reaction and member end-force results\n- Analytical cantilever benchmarks for tip-load and uniform-load cases
 - JSON project export/import
 - Engineering assumptions and limitations shown in the UI
 
@@ -48,7 +48,7 @@ The solver is an educational/research MVP for linear-elastic 2D frame analysis. 
 
 ## Roadmap
 1. Verify solver against published benchmark cases.
-2. Add load cases and combinations, releases, distributed loads and stability checks.
+2. Add named load cases and combinations, member releases and stability checks.\n   Uniform local-axis member loads are now supported in the 2D frame solver.
 3. Add concrete/steel design modules with explicit code editions.
 4. Add IFC/DXF import/export and CSI OAPI adapters.
 5. Add geotechnical and nonlinear analysis through validated specialist engines.
