@@ -22,6 +22,23 @@ const initialModel = (): Model => {
   return { nodes, members, supports: [], restraints: supports.map(node => ({ node, ux: true, uy: true, rz: true })), loads, member_loads: [] };
 };
 
+function ForcePlot({ title, values, unit }: { title: string; values: number[]; unit: string }) {
+  const maxAbs = Math.max(1e-12, ...values.map(v => Math.abs(v)));
+  const points = values.map((v, i) => {
+    const x = 12 + (i / Math.max(1, values.length - 1)) * 456;
+    const y = 62 - (v / maxAbs) * 46;
+    return `${x},${y}`;
+  }).join(' ');
+  return <div className="force-plot">
+    <div className="force-plot-head"><b>{title}</b><span>حداکثر قدرمطلق: {maxAbs.toPrecision(4)} {unit}</span></div>
+    <svg viewBox="0 0 480 82" role="img" aria-label={title}>
+      <line x1="12" y1="62" x2="468" y2="62" stroke="#53677e" strokeDasharray="4 4"/>
+      <polyline points={points} fill="none" stroke="#48c8b0" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>
+    </svg>
+    <div className="force-plot-foot"><span>ابتدای عضو</span><span>انتهای عضو</span></div>
+  </div>;
+}
+
 function Scene({ model, result }: { model: Model; result: any }) {
   const scene = useMemo(() => {
     const s = new THREE.Scene(); s.background = new THREE.Color('#111d2d');
@@ -57,6 +74,7 @@ export default function App() {
   const [uniformBeamLoad, setUniformBeamLoad] = useState(0);
   const [baseSupport, setBaseSupport] = useState<'fixed' | 'pinned'>('fixed');
   const [result, setResult] = useState<any>(null);
+  const [selectedMember, setSelectedMember] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('مدل نمونه آماده است. هندسه را تنظیم و تحلیل را اجرا کنید.');
 
@@ -82,7 +100,7 @@ export default function App() {
   }
 
   function exportProject() {
-    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '0.3.0', model }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ app: 'Structura AI', version: '0.4.0', model }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'structura-project.json'; a.click(); URL.revokeObjectURL(url);
   }
 
@@ -99,7 +117,7 @@ export default function App() {
         <div className="side-divider"/>
         <div className="project-label">PROJECT</div>
         <div className="project-card"><div className="project-icon"><Building2 size={17}/></div><div><b>قاب نمونه بتنی / فولادی</b><small>مدل تحلیلی · 3D Frame</small></div></div>
-        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 0.3.0</div>
+        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 0.4.0</div>
       </aside>
       <main className="main">
         <div className="page-heading"><div><div className="eyebrow">STRUCTURAL MODELING / 01</div><h1>مدل‌سازی و تحلیل سازه</h1><p>هندسه قاب را تعریف کنید، مدل سه‌بعدی را بررسی و تحلیل خطی را اجرا کنید.</p></div><div className="heading-actions"><button className="secondary-btn" onClick={exportProject}><Download size={16}/> ذخیره پروژه</button><button className="primary-btn" onClick={buildModel}><FilePlus2 size={16}/> ساخت مدل</button></div></div>
@@ -121,6 +139,19 @@ export default function App() {
         </div>
         <section className="panel results-panel"><div className="panel-head"><div><h2>خلاصه نتایج تحلیل</h2><small>LINEAR STATIC ANALYSIS</small></div><span className="result-pill">{result ? 'RESULTS AVAILABLE' : 'AWAITING ANALYSIS'}</span></div>
           {result ? <div className="result-grid"><div><small>بیشینه تغییرمکان انتقالی</small><b>{result.max_translation_mm?.toFixed(3)} <em>mm</em></b></div><div><small>بیشینه دوران</small><b>{result.max_rotation_rad?.toExponential(3)} <em>rad</em></b></div><div><small>تعداد درجات آزادی</small><b>{result.dof_count}</b></div><div><small>کنترل حل</small><b className="good">حل عددی انجام شد</b></div></div> : <div className="empty-results"><Activity size={22}/><span>پس از اجرای تحلیل، خلاصه نتایج در این بخش نمایش داده می‌شود.</span></div>}
+          {result && result.member_forces?.length > 0 && (() => {
+            const chosen = result.member_forces.find((m: any) => m.member === selectedMember) || result.member_forces[0];
+            const diagram = chosen.force_diagram || [];
+            return <div className="diagrams-section">
+              <div className="diagram-toolbar"><b>نمودار نیروهای داخلی عضو</b><label>انتخاب عضو<select value={chosen.member} onChange={e => setSelectedMember(Number(e.target.value))}>{result.member_forces.map((m: any) => <option key={m.member} value={m.member}>عضو {m.member}</option>)}</select></label></div>
+              <div className="force-diagrams">
+                <ForcePlot title="نیروی محوری N" values={diagram.map((p: any) => p.N)} unit="kN"/>
+                <ForcePlot title="نیروی برشی V" values={diagram.map((p: any) => p.V)} unit="kN"/>
+                <ForcePlot title="لنگر خمشی M" values={diagram.map((p: any) => p.M)} unit="kN·m"/>
+              </div>
+              <p className="diagram-note">نمودارها در محورهای محلی عضو و بر اساس تعادل قطعه سمت چپ محاسبه شده‌اند. مقیاس نمایش خودکار است؛ قرارداد علامت و واحدها را با مدل کنترل کنید.</p>
+            </div>;
+          })()}
           <div className="notice"><TriangleAlert size={17}/><span>{notice}<br/><b>محدودیت نسخه:</b> تحلیل فعلی خطی و دوبعدی است؛ طراحی آیین‌نامه‌ای، پایداری، اثرات مرتبه دوم و تأیید اجرایی هنوز پیاده‌سازی نشده‌اند.</span></div>
         </section>
         <footer>STRUCTURA AI · ENGINEERING PREVIEW <span>DESIGNED FOR VERIFIED ENGINEERING WORKFLOWS</span></footer>
