@@ -142,3 +142,42 @@ def test_i_section_properties_and_invalid_geometry():
             shape="i_section", height_mm=20.0, flange_width_mm=100.0,
             flange_thickness_mm=11.0, web_thickness_mm=8.0
         ))
+
+
+
+def test_steel_material_requires_consistent_strength_properties():
+    from main import Material
+    material = Material(
+        name="Steel test", kind="steel", E_MPa=200000,
+        density_kg_m3=7850, poisson=0.3, fy_MPa=240, fu_MPa=360
+    )
+    assert material.fu_MPa >= material.fy_MPa
+
+
+def test_concrete_material_requires_compressive_strength():
+    from main import Material
+    material = Material(
+        name="Concrete test", kind="concrete", E_MPa=25000,
+        density_kg_m3=2400, poisson=0.2, fc_MPa=25
+    )
+    assert material.fc_MPa == 25
+
+
+def test_steel_material_rejects_ultimate_strength_below_yield():
+    from pydantic import ValidationError
+    from main import Material
+    with pytest.raises(ValidationError):
+        Material(
+            name="Invalid steel", kind="steel", E_MPa=200000,
+            density_kg_m3=7850, poisson=0.3, fy_MPa=360, fu_MPa=240
+        )
+
+
+def test_concrete_material_rejects_missing_fc():
+    from pydantic import ValidationError
+    from main import Material
+    with pytest.raises(ValidationError):
+        Material(
+            name="Invalid concrete", kind="concrete", E_MPa=25000,
+            density_kg_m3=2400, poisson=0.2
+        )
