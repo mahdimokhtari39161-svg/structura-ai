@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Structura AI Analysis API", version="0.1.0")
+app = FastAPI(title="Structura AI Analysis API", version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 class Node(BaseModel):
@@ -25,11 +25,17 @@ class Load(BaseModel):
     fy: float = 0.0
     mz: float = 0.0
 
+class MemberLoad(BaseModel):
+    member: int
+    qx: float = 0.0
+    qy: float = 0.0
+
 class ModelData(BaseModel):
     nodes: list[Node]
     members: list[Member]
     supports: list[int]
     loads: list[Load]
+    member_loads: list[MemberLoad] = Field(default_factory=list)
 
 class Properties(BaseModel):
     E: float = Field(gt=0, description="Elastic modulus in consistent force/length units")
@@ -47,7 +53,7 @@ def frame_element(E: float, A: float, I: float, L: float) -> np.ndarray:
     EI = E * I
     L2, L3 = L * L, L * L * L
     return np.array([
-        [ EA_L, 0, 0, -EA_L, 0, 0],
+        [EA_L, 0, 0, -EA_L, 0, 0],
         [0, 12*EI/L3, 6*EI/L2, 0, -12*EI/L3, 6*EI/L2],
         [0, 6*EI/L2, 4*EI/L, 0, -6*EI/L2, 2*EI/L],
         [-EA_L, 0, 0, EA_L, 0, 0],
@@ -61,9 +67,16 @@ def transform(c: float, s: float) -> np.ndarray:
         [0,0,0,c,s,0],[0,0,0,-s,c,0],[0,0,0,0,0,1]
     ], dtype=float)
 
+def uniform_local_load(qx: float, qy: float, length: float) -> np.ndarray:
+    """Consistent nodal load vector for uniform local-axis loads; force/length."""
+    return np.array([
+        qx*length/2, qy*length/2, qy*length**2/12,
+        qx*length/2, qy*length/2, -qy*length**2/12
+    ], dtype=float)
+
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.1.0"}
+    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.2.0"}
 
 @app.post("/api/solve")
 def solve(req: SolveRequest):
@@ -74,9 +87,14 @@ def solve(req: SolveRequest):
     ids = [n.id for n in nodes]
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "Node IDs must be unique")
+    member_ids = [m.id for m in members]
+    if len(set(member_ids)) != len(member_ids):
+        raise HTTPException(400, "Member IDs must be unique")
     index = {node_id: i for i, node_id in enumerate(ids)}
+    member_index = {member_id: i for i, member_id in enumerate(member_ids)}
     ndof = 3 * len(nodes)
     K = np.zeros((ndof, ndof), dtype=float)
+    F = np.zeros(ndof, dtype=float)
     element_data = []
     for m in members:
         if m.i not in index or m.j not in index or m.i == m.j:
@@ -96,7 +114,18 @@ def solve(req: SolveRequest):
         dofs = [3*index[m.i],3*index[m.i]+1,3*index[m.i]+2,3*index[m.j],3*index[m.j]+1,3*index[m.j]+2]
         K[np.ix_(dofs,dofs)] += kg
         element_data.append((m, dofs, T, kl, L))
-    F = np.zeros(ndof, dtype=float)
+    element_loads: dict[int, np.ndarray] = {}
+    for load in req.model.member_loads:
+        if load.member not in member_index:
+            raise HTTPException(400, f"Member load references unknown member {load.member}")
+        if load.member in element_loads:
+            element_loads[load.member] += [load.qx, load.qy]
+        else:
+            element_loads[load.member] = np.array([load.qx, load.qy], dtype=float)
+    for m, dofs, T, kl, L in element_data:
+        q = element_loads.get(m.id)
+        if q is not None:
+            F[dofs] += T.T @ uniform_local_load(float(q[0]), float(q[1]), L)
     for load in req.model.loads:
         if load.node not in index:
             raise HTTPException(400, f"Load references unknown node {load.node}")
@@ -126,8 +155,10 @@ def solve(req: SolveRequest):
     member_forces = []
     for m, dofs, T, kl, L in element_data:
         ul = T @ U[dofs]
-        q = kl @ ul
-        member_forces.append({"member": m.id, "length": L, "local_end_forces": [float(x) for x in q]})
+        q = element_loads.get(m.id)
+        feq = uniform_local_load(float(q[0]), float(q[1]), L) if q is not None else np.zeros(6)
+        end_forces = kl @ ul - feq
+        member_forces.append({"member": m.id, "length": L, "local_end_forces": [float(x) for x in end_forces]})
     translations = [float(np.hypot(U[3*i], U[3*i+1])) for i in range(len(nodes))]
     return {
         "analysis_type": "linear_elastic_2d_frame",
@@ -138,5 +169,5 @@ def solve(req: SolveRequest):
         "reactions": [{"node": node.id, "rx": float(reactions[3*i]), "ry": float(reactions[3*i+1]), "mz": float(reactions[3*i+2])} for i,node in enumerate(nodes) if node.id in req.model.supports],
         "member_forces": member_forces,
         "matrix_condition_number": cond,
-        "units_note": "Use a consistent unit system. Frontend sample properties and loads are illustrative, not code-calibrated."
+        "units_note": "Use a consistent unit system. Member qx/qy are uniform local-axis forces per length; frontend sample properties and loads are illustrative."
     }
