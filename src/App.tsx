@@ -168,7 +168,7 @@ export default function App() {
         <div className="side-divider"/>
         <div className="project-label">PROJECT</div>
         <div className="project-card"><div className="project-icon"><Building2 size={17}/></div><div><b>قاب نمونه بتنی / فولادی</b><small>مدل تحلیلی · 3D Frame</small></div></div>
-        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 0.8.0</div>
+        <div className="sidebar-bottom"><ShieldCheck size={17}/> نسخه آزمایشی 1.0.0</div>
       </aside>
       <main className="main">
         <div className="page-heading"><div><div className="eyebrow">STRUCTURAL MODELING / 01</div><h1>مدل‌سازی و تحلیل سازه</h1><p>هندسه قاب را تعریف کنید، مدل سه‌بعدی را بررسی و تحلیل خطی را اجرا کنید.</p></div><div className="heading-actions"><button className="secondary-btn" onClick={exportProject}><Download size={16}/> ذخیره پروژه</button><button className="primary-btn" onClick={buildModel}><FilePlus2 size={16}/> ساخت مدل</button></div></div>
