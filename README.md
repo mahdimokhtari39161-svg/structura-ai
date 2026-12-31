@@ -1,11 +1,11 @@
 # Structura AI
-**Unified Structural Engineering Platform — MVP**\n\nCurrent API version: `0.4.0`.
+**Unified Structural Engineering Platform — MVP**\n\nCurrent API version: `0.4.0` (frontend preview `0.5.0`).
 
 A modular engineering workspace for structural modeling, analysis, design workflows and drawing exchange.
 
 ## MVP scope
 - Parametric 2D frame model (bays, stories, geometry, material properties)
-- Interactive 3D preview
+- Interactive 3D preview with undeformed ghost model and amplified nodal-deformation overlay after analysis\n- User-adjustable deformation display scale (visual amplification only; does not alter solver results)
 - Linear-elastic 2D frame solver (Euler–Bernoulli frame elements, 3 DOF/node)
 - Independent global support restraints for `ux`, `uy` and `rz` (fixed, pinned and roller configurations can be represented)\n- Nodal point loads and uniform member loads in local member axes (`qx`, `qy`)\n- Displacement, support-reaction and member end-force results\n- 21-station local-axis axial-force (N), shear-force (V) and bending-moment (M) diagrams per member\n- Analytical cantilever benchmarks for tip-load and uniform-load cases\n- Pinned-roller beam benchmark with reaction equilibrium checks\n- Cantilever uniform-load endpoint checks for shear and bending-moment diagrams
 - JSON project export/import
