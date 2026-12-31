@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Structura AI Analysis API", version="0.3.0")
+app = FastAPI(title="Structura AI Analysis API", version="0.4.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 class Node(BaseModel):
@@ -83,7 +83,7 @@ def uniform_local_load(qx: float, qy: float, length: float) -> np.ndarray:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.3.0"}
+    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.4.0"}
 
 @app.post("/api/solve")
 def solve(req: SolveRequest):
@@ -184,7 +184,23 @@ def solve(req: SolveRequest):
         q = element_loads.get(m.id)
         feq = uniform_local_load(float(q[0]), float(q[1]), L) if q is not None else np.zeros(6)
         end_forces = kl @ ul - feq
-        member_forces.append({"member": m.id, "length": L, "local_end_forces": [float(x) for x in end_forces]})
+        qx = float(q[0]) if q is not None else 0.0
+        qy = float(q[1]) if q is not None else 0.0
+        stations = []
+        for station in np.linspace(0.0, L, 21):
+            x = float(station)
+            stations.append({
+                "x": x,
+                "N": float(-end_forces[0] - qx*x),
+                "V": float(-end_forces[1] - qy*x),
+                "M": float(-end_forces[2] - end_forces[1]*x - qy*x*x/2.0)
+            })
+        member_forces.append({
+            "member": m.id,
+            "length": L,
+            "local_end_forces": [float(x) for x in end_forces],
+            "force_diagram": stations
+        })
     translations = [float(np.hypot(U[3*i], U[3*i+1])) for i in range(len(nodes))]
     return {
         "analysis_type": "linear_elastic_2d_frame",
