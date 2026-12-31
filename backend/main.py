@@ -1,11 +1,13 @@
 from __future__ import annotations
+import json
+from pathlib import Path
 from typing import Literal
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
-app = FastAPI(title="Structura AI Analysis API", version="0.6.0")
+app = FastAPI(title="Structura AI Analysis API", version="0.7.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
 class Node(BaseModel):
@@ -57,6 +59,7 @@ class MemberProperties(BaseModel):
     E_Pa: float = Field(gt=0)
     A_m2: float = Field(gt=0)
     I_m4: float = Field(gt=0)
+    section_name: str = Field(default="مقطع سفارشی", min_length=1, max_length=80)
 
 
 class SolveRequest(BaseModel):
@@ -137,6 +140,30 @@ def validate_material(material: Material):
     }
 
 
+@app.get("/api/sections/catalog")
+def get_section_catalog(search: str | None = None, family: str | None = None, analysis_ready: bool | None = None):
+    """Return a curated starter set of manufacturer-published section dimensions and properties."""
+    catalog_path = Path(__file__).with_name("section_catalog.json")
+    try:
+        sections = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(500, "Section catalog data could not be loaded") from exc
+    if search:
+        term = search.strip().casefold()
+        sections = [item for item in sections if term in item["designation"].casefold() or term in item["family"].casefold()]
+    if family:
+        family_key = family.strip().casefold()
+        sections = [item for item in sections if item["family"].casefold() == family_key]
+    if analysis_ready is not None:
+        sections = [item for item in sections if item["analysis_ready"] is analysis_ready]
+    return {
+        "count": len(sections),
+        "sections": sections,
+        "units": {"dimensions": "mm", "area": "mm2", "inertia": "mm4", "mass": "kg/m"},
+        "note": "Curated starter catalog, not a complete national or international section database. Verify the exact supplier, product series and current datasheet before design use."
+    }
+
+
 @app.post("/api/sections/compute")
 def compute_section(req: SectionRequest):
     """Compute geometric properties for idealized prismatic sections; dimensions in mm."""
@@ -180,7 +207,7 @@ def compute_section(req: SectionRequest):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.6.0"}
+    return {"ok": True, "service": "Structura AI Analysis API", "version": "0.7.0"}
 
 @app.post("/api/solve")
 def solve(req: SolveRequest):
@@ -312,7 +339,7 @@ def solve(req: SolveRequest):
     translations = [float(np.hypot(U[3*i], U[3*i+1])) for i in range(len(nodes))]
     return {
         "analysis_type": "linear_elastic_2d_frame",
-        "member_properties_used": [{"member_id": m.member_id, "material_name": m.material_name, "E_Pa": m.E_Pa, "A_m2": m.A_m2, "I_m4": m.I_m4} for m in req.member_properties],
+        "member_properties_used": [{"member_id": m.member_id, "material_name": m.material_name, "E_Pa": m.E_Pa, "A_m2": m.A_m2, "I_m4": m.I_m4, "section_name": m.section_name} for m in req.member_properties],
         "dof_count": ndof,
         "restrained_dof_count": len(fixed),
         "max_translation_mm": max(translations, default=0.0) * 1000.0,
