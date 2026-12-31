@@ -58,12 +58,19 @@ def test_pinned_roller_beam_has_independent_restraints_and_balanced_reactions():
     length, E, I, point_load = 5.0, 200e9, 8e-6, -1000.0
     request = SolveRequest(
         model=ModelData(
-            nodes=[Node(id=1, x=0.0, y=0.0), Node(id=2, x=length, y=0.0)],
-            members=[Member(id=1, i=1, j=2, kind="beam")],
+            nodes=[
+                Node(id=1, x=0.0, y=0.0),
+                Node(id=2, x=length / 2, y=0.0),
+                Node(id=3, x=length, y=0.0),
+            ],
+            members=[
+                Member(id=1, i=1, j=2, kind="beam"),
+                Member(id=2, i=2, j=3, kind="beam"),
+            ],
             supports=[],
             restraints=[
                 Restraint(node=1, ux=True, uy=True, rz=False),
-                Restraint(node=2, ux=False, uy=True, rz=False),
+                Restraint(node=3, ux=False, uy=True, rz=False),
             ],
             loads=[Load(node=2, fy=point_load)],
         ),
@@ -71,11 +78,11 @@ def test_pinned_roller_beam_has_independent_restraints_and_balanced_reactions():
     )
     result = solve(request)
     r1 = next(item for item in result["reactions"] if item["node"] == 1)
-    r2 = next(item for item in result["reactions"] if item["node"] == 2)
+    r3 = next(item for item in result["reactions"] if item["node"] == 3)
     assert math.isclose(r1["ry"], -point_load / 2, rel_tol=1e-9)
-    assert math.isclose(r2["ry"], -point_load / 2, rel_tol=1e-9)
+    assert math.isclose(r3["ry"], -point_load / 2, rel_tol=1e-9)
     assert math.isclose(r1["mz"], 0.0, abs_tol=1e-8)
-    assert math.isclose(r2["mz"], 0.0, abs_tol=1e-8)
+    assert math.isclose(r3["mz"], 0.0, abs_tol=1e-8)
 
 
 def test_restraint_rejects_unknown_node():
