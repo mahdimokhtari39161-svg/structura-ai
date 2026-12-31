@@ -112,11 +112,20 @@ def compute_section(req: SectionRequest):
         iy = (2 * tf * bf**3 + (h - 2 * tf) * tw**3) / 12.0
     area_m2 = area * 1e-6
     mass_per_m = area_m2 * req.density_kg_m3
+    outer_width = req.width_mm if req.shape == "rectangle" else req.flange_width_mm
+    zx = ix / (req.height_mm / 2.0)
+    zy = iy / (outer_width / 2.0)
+    rx = float(np.sqrt(ix / area))
+    ry = float(np.sqrt(iy / area))
     return {
         "shape": req.shape,
         "area_mm2": area,
         "Ix_mm4": ix,
         "Iy_mm4": iy,
+        "Zx_mm3": zx,
+        "Zy_mm3": zy,
+        "rx_mm": rx,
+        "ry_mm": ry,
         "mass_kg_m": mass_per_m,
         "self_weight_kN_m": mass_per_m * 9.80665 / 1000.0,
         "units_note": "Idealized sharp-corner geometry; dimensions in mm, inertias about centroidal principal axes. Excludes fillets, tapers, holes and manufacturing tolerances."
